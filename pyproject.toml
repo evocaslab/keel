@@ -32,7 +32,7 @@ dev = [
     #
     # [linting]-[BEGIN]
     # Pre-commit runner
-    "prek>=0.5.3",
+    "prek>=0.5.11",
     # Main linter/formatter
     "ruff>=0.17.1",
     # [linting]-[END]
