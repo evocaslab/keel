@@ -1,0 +1,32 @@
+//! `keel`: the basics every evocaslab web service needs, with the practices asserted by tests.
+//!
+//! | Module | Feature | What |
+//! | --- | --- | --- |
+//! | [`clock`] | always | `Clock` trait, `SystemClock`, settable `FixedClock` |
+//! | [`shutdown`] | `shutdown` | a future for ctrl-c and SIGTERM, a bounded drain |
+//! | [`telemetry`] | `telemetry` | tracing init, journald style, request ids |
+//! | [`error`] | `axum` | the `{code, detail, fields}` error body, `Retry-After`, no leaked 500 detail |
+//! | [`health`] | `axum` | liveness and readiness responses |
+//! | [`guard`] | `axum` | CSRF / Origin check for unsafe methods, security response headers, `Host` allow-list |
+//! | [`config`] | always | `Secret`, `NAME` / `NAME_FILE` loading, deprecated-name fallback, URL validation |
+//! | [`fs`] | always | `atomic_write` (temp file, fsync, rename) |
+//! | [`http`] | `client` | a `reqwest` client with required timeouts, `strip_url` |
+//!
+//! Each practice of HQ `web-api` and `observability-and-incidents` is a test in `tests/practices.rs`.
+#![deny(missing_docs)]
+
+pub mod clock;
+pub mod config;
+#[cfg(feature = "axum")]
+pub mod error;
+pub mod fs;
+#[cfg(feature = "axum")]
+pub mod guard;
+#[cfg(feature = "axum")]
+pub mod health;
+#[cfg(feature = "client")]
+pub mod http;
+#[cfg(feature = "shutdown")]
+pub mod shutdown;
+#[cfg(feature = "telemetry")]
+pub mod telemetry;

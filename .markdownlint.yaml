@@ -1,0 +1,14 @@
+# Structural markdown checks only; style rules that most docs do not follow are off.
+default: true
+MD013: false  # line length
+MD033: false  # inline HTML
+MD041: false  # first line a heading
+MD024: false  # duplicate headings
+MD036: false  # emphasis as heading
+MD060: false  # table column style
+MD025: false  # the user guides use many H1 sections
+MD029: false  # ordered list numbering style
+MD034: false  # bare URLs
+MD022: false  # blanks around headings
+MD031: false  # blanks around fences
+MD032: false  # blanks around lists

@@ -1,0 +1,62 @@
+# Python bytecode and packaging
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+
+# Build output (uv build)
+dist/
+
+# uv and virtual environments
+.venv/
+
+# Tool caches (ruff, basedpyright, pytest)
+.ruff_cache/
+.pytest_cache/
+.benchmarks/
+
+# Coverage
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Quality gate: logs and the recorded pass (just q-check)
+.quality/
+
+# Secrets (keep the documented example)
+.env
+.env.*
+!.env.example
+
+# Local compose overrides
+compose.override.yaml
+
+# Agents: worktrees and local state; shared .claude/settings.json and skills stay tracked
+.worktrees/
+.claude/worktrees/
+.claude/settings.local.json
+
+# JetBrains: ignore all, then keep the shared files
+.idea/**
+!.idea/*.iml
+!.idea/modules.xml
+!.idea/misc.xml
+!.idea/vcs.xml
+!.idea/ruff.xml
+!.idea/MypyPlugin.xml
+!.idea/codeStyles/
+!.idea/codeStyles/**
+!.idea/runConfigurations/
+!.idea/runConfigurations/**
+!.idea/inspectionProfiles/
+!.idea/inspectionProfiles/Project_Default.xml
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+
+# Rust build output
+target/

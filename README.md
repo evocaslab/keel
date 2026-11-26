@@ -1,0 +1,126 @@
+# keel
+
+evocaslab shared Rust library. Rules for libraries: HQ
+[shared-libraries](https://github.com/evocaslab/hq/blob/main/practices/shared-libraries.md).
+
+## Install
+
+A git dependency pinned to a tag, never a branch (`Cargo.lock` records the commit):
+
+```toml
+[dependencies]
+keel = { git = "https://github.com/evocaslab/keel", tag = "v0.5.1", features = ["shutdown", "telemetry", "axum", "client"] }
+```
+
+Features: `shutdown` (tokio), `telemetry` (tracing), `axum` (error, health, guard), `client` (reqwest with rustls). `config` and `fs` need none.
+
+## Use
+
+What every web service needs to run well, no framework, storage or schema of the consumer. Each practice of HQ
+[web-api](https://github.com/evocaslab/hq/blob/main/practices/web-api.md) is asserted by a test in `tests/practices.rs`.
+
+| Module | Feature | What |
+| --- | --- | --- |
+| `clock` | always | `Clock` trait, `SystemClock`, settable `FixedClock` (inject it, never call the system time in logic) |
+| `shutdown` | `shutdown` | `signal()` completes on ctrl-c or SIGTERM; `drain(work, limit)` bounds the wait |
+| `telemetry` | `telemetry` | `init(default_filter)` (`RUST_LOG`, journald style without timestamps), `request_id` (safe client id or random) |
+| `error` | `axum` | `ApiError` answers `{code, detail, fields?}`, `Retry-After` on 429, a 500 logs its cause and leaks nothing |
+| `health` | `axum` | `liveness()` (no dependency touched), `readiness(&checks)` (503 and the check names, never the failure text) |
+| `config` | always | `Secret<T>` (Debug/Display print `Secret(..)`), `env_or_file(get, name, strict_perms)` (`NAME` or `NAME_FILE`, never both, trimmed), `first_set(get, names)` (deprecated-name fallback, returns the name used), `validated_url` (absolute http(s), no credentials/query/fragment); loaders take a lookup closure, no process env |
+| `fs` | always | `atomic_write(path, bytes, Mode)`: temp file in the same folder (mode at creation), fsync, rename, folder fsync; temp removed on error; a symlink at the target is replaced, not followed |
+| `http` | `client` | `client(&ClientConfig::new(connect, total))` with required timeouts, `keel/<version>` user agent, optional `no_proxy`; returns `Result`; `strip_url(error)` for logs |
+| `guard` | `axum` | `AllowedHosts` + `allowed_hosts` (`Host` allow-list, empty = any, case-insensitive, port compared unless `ignore_port`, 421 `host_not_allowed`), `CsrfGuard` + `csrf` (unsafe methods: Origin host = Host, `Sec-Fetch-Site`, optional required header, `allow_origins` for extra accepted origins behind a Host-rewriting proxy; 403 `csrf_rejected`), `SecurityHeaders` + `security_headers` (nosniff, frame DENY, referrer policy, CSP, optional HSTS; set only if absent) |
+
+```rust,ignore
+// guards: Router::new().layer(from_fn_with_state(SecurityHeaders::new(), guard::security_headers))
+//     .layer(from_fn_with_state(CsrfGuard::new().require_header("x-requested-with", "app"), guard::csrf));
+```
+
+```rust
+use keel::clock::{Clock, FixedClock};
+let clock = FixedClock::new(time::OffsetDateTime::UNIX_EPOCH);
+clock.advance(time::Duration::seconds(30));
+assert_eq!(clock.unix_seconds(), 30);
+```
+
+More in `cargo doc --open`. Who uses which module, and why: [docs/use-cases.md](docs/use-cases.md).
+
+## Use with AI agents
+
+The repo ships one agent skill, [skills/keel/SKILL.md](skills/keel/SKILL.md): when an agent should reach for a keel
+module instead of writing its own, how to add the dependency pinned to a tag, and which module covers what. It runs
+no scripts and fetches nothing. Copy the `skills/keel` folder into your agent's skills directory (for Claude Code,
+`.claude/skills/`) to use it. keel has no CLI; the API contract is the rustdoc (`cargo doc --open`) and
+[CHANGELOG.md](CHANGELOG.md). This repo's own rules for agents are in [AGENTS.md](AGENTS.md).
+
+## Words inside the library and in callers
+
+keel is a shared kernel of small mechanisms ([HQ service-boundaries](https://github.com/evocaslab/hq/blob/main/practices/service-boundaries.md)),
+not a domain: it knows no business concept, and the same word can mean more in a caller.
+
+| Word | In keel | In a caller |
+| --- | --- | --- |
+| `Secret` | any value whose `Debug` and `Display` print `Secret(..)` | an API key, a token, a password: the caller decides what is secret |
+| `Check` (health) | a named pass or fail result for `/ready` | one dependency of the service (database, queue, disk) and how it is probed |
+| `ApiError` | the `{code, detail, fields}` body and its status | the caller's own error codes and when to raise them |
+| `HttpUrl` | an absolute http(s) URL without credentials, query or fragment | a configured base URL of one external system |
+| host (`AllowedHosts`) | a `Host` header value compared as text | which public names the deployment answers to |
+| request id | 1 to 64 characters of `A-Z a-z 0-9 . _ -`, safe to log | the id a caller threads through its own logs and calls |
+
+The library owns the format and the safe default; the caller owns the meaning and the values. Nothing here is split:
+this is one crate with feature flags, and a word that needs caller meaning stays a parameter.
+
+## Upgrading
+
+1. Change `tag = "vX.Y.Z"` in the consumer's `Cargo.toml`, run `cargo update -p keel`.
+2. Read [CHANGELOG.md](CHANGELOG.md) between the two tags, the __Migration__ lines first.
+3. Run the consumer's gate and its compatibility test; if red, stay on the old tag and file an item.
+
+A fix needed in the library is a branch here and a new patch release, never a `[patch]` in the consumer.
+
+## Develop
+
+```bash
+just setup-all   # tools, hooks (needs rustup; cargo-deny, cargo-semver-checks via `cargo install --locked`)
+just q-fast      # edit loop
+just q-check     # full gate: fmt, clippy -D warnings, doc, tests, cargo-deny, script checks
+just q-bulwark   # bulwark static scan (needs `bulwark` on PATH and BULWARK_RULES)
+just release 0.3.0        # on a clean main with a green gate: tag v0.3.0 (add `push` to push it)
+```
+
+CI: `.github/workflows/check.yml` runs `just q-check` on every push to `main` and every pull request;
+`.github/workflows/release.yml` creates the GitHub release for a `v*` tag.
+
+The public API is the exported items, the cargo features and the config keys. `just q-semver` checks it against the
+last tag with `cargo-semver-checks`; `just release` runs it too. Tags are never moved or deleted.
+
+## Needs
+
+Generated from `needs.yaml` (`scripts/needs.py render`).
+
+<!-- needs:begin (generated by scripts/needs.py render; do not edit) -->
+| Need | Contexts | Level | Why |
+| --- | --- | --- | --- |
+| `git` (tool) | develop, ci, release | required | version control and worktrees |
+| `uv` (tool) | develop, test, ci | required | runs the Python tools, helper scripts and the hooks |
+| `python` (tool) | develop, test, ci | required | the interpreter uv installs for the gate scripts |
+| `just` (tool) | develop, test, ci, release | required | every command is a recipe |
+| `prek` (tool) | develop, ci | required | runs the gate hooks (.pre-commit-config.yaml) |
+| `cargo` (tool) | develop, test, ci, release | required | builds, lints and tests the crate |
+| `cargo-deny` (tool) | develop, ci | required | the gate checks advisories, licenses and sources (cargo deny check) |
+| `cargo-shear` (tool) | develop, ci | required | the gate fails on an unused dependency (cargo shear) |
+| `cargo-semver-checks` (tool) | develop, release | optional | catches an accidental API break against the last tag |
+| `node` (tool) | develop | optional | the markdownlint hook runs on Node |
+| `gh` (tool) | develop, release | required | pull requests and issues and registry clones |
+| `tmux` (tool) | develop | optional | hosts the Claude Code sessions (just cc-1) |
+| `claude` (tool) | develop | optional | Claude Code is the agent that works in this repo |
+| `crates.io,static.crates.io,github.com` (network) | develop, test, ci, release | required | the first build fetches crates and the advisory db; releases push a tag |
+<!-- needs:end -->
+
+## License
+
+Licensed under either of the Apache License 2.0 ([LICENSE-APACHE](LICENSE-APACHE)) or the MIT license
+([LICENSE-MIT](LICENSE-MIT)), at your option (SPDX: `MIT OR Apache-2.0`). The name is not licensed.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as
+defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.

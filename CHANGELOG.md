@@ -1,0 +1,116 @@
+# Changelog
+
+All notable changes to this library. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
+versions: [SemVer](https://semver.org/) (breaking = major, minor while `0.x`).
+Every major version carries a __Migration__ line: what a consumer changes to upgrade.
+
+## [Unreleased]
+
+## [0.5.1] - 2026-11-26
+
+### Changed
+
+- Fresh public history: the repo starts again from one commit of this tree under the org identity; the old
+  history and tags up to v0.5.0 stay in the private archive repo `keel-history`. __Migration__: move the
+  git tag pin to `v0.5.1` (older tags are not in this repo) and run `cargo update -p keel`.
+- License: `MIT OR Apache-2.0` (`LICENSE-MIT`, `LICENSE-APACHE`; `license` in `Cargo.toml`), was proprietary. No code
+  change. (B-261125-public-ready-gaps-keel)
+
+### Added
+
+- CI: a check workflow (`just q-check` on push to `main` and pull requests) and a release workflow on a `v*` tag; an
+  agent skill (`skills/keel/SKILL.md`), a use-cases page (`docs/use-cases.md`) and `just q-bulwark`.
+- Brand kit: `brand/brand.yaml` (name, EvoCASLab umbrella colours, no own mark) and the brand book `docs/brand.md`.
+  No code change. (B-261126-go-public-round-libs-tools in HQ)
+
+## [0.5.0] - 2026-11-23
+
+### Changed
+
+- The `client` feature builds on `reqwest` 0.13 (feature `rustls`, no default features): the public API
+  (`http::client`, `strip_url`) is unchanged, but the returned `reqwest::Client` and `reqwest::Error` are 0.13 types.
+  __Migration__: a consumer that names `reqwest` itself moves to 0.13 with the `rustls` feature (0.12's `rustls-tls`
+  is gone), or its types will not match keel's. 0.13 verifies certificates with the platform verifier
+  instead of the bundled Mozilla roots (`webpki-roots` left the tree). (B-261123-reqwest-0-13)
+- Dev tooling lock bump (`typer` 0.29.1, `annotated-doc`, `ty`, `ruff`, `coverage`, `markdown-it-py`); `typer` now pulls in
+  `pydantic` (dev tooling only).
+- Property tests use `proptest` (dev-dependency only, consumers are unaffected) and shrink a failing input; the
+  hand-written xorshift generator is gone (B-261110-proptest-for-properties, R-2611211336-4f47).
+- `url` 2.5.8 → 2.5.9 in `Cargo.lock` (RUSTSEC-2026-0592, stack overflow in `Url::origin()` on nested `blob:` URLs); the
+  fix is 2 days old, so the lock was bumped past the 7-day cooldown on purpose, after reading the advisory.
+
+## [0.4.0] - 2026-11-16
+
+### Changed
+
+- The `axum` feature no longer pulls in `serde_json` (only the tests used it); the dependency tree of consumers shrinks,
+  the API is unchanged. Gate: `cargo shear --deny-warnings`.
+
+- MSRV (`rust-version`) raised from 1.88 to 1.100, the pinned toolchain's minor, as HQ's `rust-pins` check asks for
+  private tag-delivered libraries. __Migration__: consumers build with Rust 1.100 or newer (their own pinned toolchain
+  already does).
+
+### Added
+
+- `guard`: `CsrfGuard::allow_origins` (extra accepted `Origin`s, full scheme+host+port, case-insensitive) for services
+  behind a proxy that rewrites `Host`. Default empty: behaviour unchanged. Additive, no migration.
+
+## [0.3.0] - 2026-11-02
+
+### Added
+
+- `config`: `Secret<T>` (`Debug` and `Display` print `Secret(..)`), `env_or_file` (`NAME` / `NAME_FILE`, both set is an
+  error, file trimmed, optional `strict_perms` refuses a group/other-readable key file on unix), `first_set`
+  (deprecated-name fallback that returns the name used), `validated_url` / `HttpUrl`, `ConfigError`. All take a lookup
+  closure; no hidden environment.
+- `fs`: `atomic_write` with `Mode { file, dir, fsync }` and `Mode::private()` (0600/0700): temp file in the
+  same folder (`create_new`, mode set at creation), fsync, rename, folder fsync, temp removed on error. A symlink at the
+  target is replaced, not followed.
+- `http` (feature `client`, pulls in `reqwest` with rustls): `ClientConfig::new(connect, total)` (both timeouts
+  required), `client` (returns `Result`, `keel/<version>` user agent, optional `no_proxy`), `strip_url`.
+- `guard`: `AllowedHosts` and the `allowed_hosts` middleware (`Host` allow-list; empty allows any; case-insensitive; port
+  compared unless `ignore_port`; default 421, `host_not_allowed` error body, status configurable).
+
+__Migration__: none required (additive). Consumers replace local copies:
+
+- teleporto: `config.rs` `Secret` and `secret()` -> `config::Secret` / `env_or_file`; its `read` fallback closure ->
+  `first_set` (warn when the name used is not the first); public-URL check -> `validated_url`; `router.rs` and
+  `valhalla.rs` `Client::builder()...unwrap_or_default()` -> `http::client` (the build error is now propagated);
+  `auth/http.rs` `check_host` -> `guard::allowed_hosts`.
+- report-bot: `jasbot-core` `settings.rs` (`Secret`, `first_set`, `validated_url`), `jasbot-auth` `secret_box.rs`
+  `write_private_new` and the seven atomic writes (e.g. `settings_llm.rs`) -> `fs::atomic_write` (note: `write_private_new`
+  keeps an existing file by hard link; `atomic_write` replaces it, keep that call local if the first-writer-wins
+  behaviour matters), the HTTP clients in `matrix_login.rs` and `llm_client.rs` -> `http::client`, `jasbot-edge`
+  `allowed_hosts` -> `guard::allowed_hosts` (`with_status(BAD_REQUEST)` keeps its 400).
+- jasbot-auth: a derived `Debug` prints the TOTP key; wrapping it in `config::Secret` fixes the leak.
+- optiomni: `main.rs` `DatabaseArgs` derives `Debug` over the database URL; wrap the URL in `Secret` (or implement
+  `Debug` by hand).
+
+## [0.2.0] - 2026-11-02
+
+### Added
+
+- `guard` (feature `axum`): `CsrfGuard` and the `csrf` middleware (unsafe methods only: `Origin` host must equal
+  `Host`, `Sec-Fetch-Site: cross-site|same-site` refused, an optional required header; 403 `csrf_rejected`);
+  `SecurityHeaders` and the `security_headers` middleware (`X-Content-Type-Options`, `X-Frame-Options`,
+  `Referrer-Policy`, `Content-Security-Policy`, optional HSTS; each set only if absent).
+
+__Migration__: none required (additive). teleporto gains the guard (it has SameSite cookies only); HQ and optiomni
+may replace their own `require_csrf_header` / `csrf_guard` and report-bot its `security_headers` with these, HQ and
+teleporto add the security headers.
+
+## [0.1.0] - 2026-11-02
+
+### Added
+
+- `clock`: `Clock`, `SystemClock`, `FixedClock`.
+- `shutdown` (feature): `signal` for ctrl-c and SIGTERM, `drain`.
+- `telemetry` (feature): `init`, `filter`, `Style`, `request_id`.
+- `error` and `health` (feature `axum`): `ApiError`, `ErrorBody`, `liveness`, `readiness`.
+- The practices as tests in `tests/practices.rs`.
+
+[Unreleased]: https://github.com/evocaslab/keel/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/evocaslab/keel/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/evocaslab/keel/releases/tag/v0.3.0
+[0.2.0]: https://github.com/evocaslab/keel/releases/tag/v0.2.0
+[0.1.0]: https://github.com/evocaslab/keel/releases/tag/v0.1.0

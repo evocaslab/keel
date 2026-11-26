@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Starts the Claude Remote Control server (tmux slot "rc") for @REPO@ in tmux if it is not running.
+     Installed as ~/Library/LaunchAgents/local.claude-rc.@PROJECT@.plist by `just cc-rc-autostart` (macOS): runs at login and every 5 minutes. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>@LABEL@</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>@SCRIPT@</string>
+        <string>-C</string>
+        <string>@REPO@</string>
+        <string>start</string>
+        <string>rc</string>
+@ARGS@    </array>
+    <key>WorkingDirectory</key>
+    <string>@REPO@</string>
+    <!-- A launch agent has no shell profile: PATH (tmux, git, claude) and locale come from the installing shell. -->
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>@PATH@</string>
+        <key>LANG</key>
+        <string>en_US.UTF-8</string>
+@ENV@    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>StartInterval</key>
+    <integer>300</integer>
+    <!-- The tmux server outlives this run; launchd must not kill it when the script exits. -->
+    <key>AbandonProcessGroup</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>@LOG@</string>
+    <key>StandardErrorPath</key>
+    <string>@LOG@</string>
+</dict>
+</plist>

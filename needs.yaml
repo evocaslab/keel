@@ -1,0 +1,40 @@
+# needs.yaml: what this repo needs, by context. Convention: HQ practices/needs-by-context.md (v1).
+# contexts: run | develop | test | ci | release.  level: required | optional.  Never a secret value.
+# A library: nothing to run, no display, no service. ci: .github/workflows/check.yml runs `just q-check` (uv, just,
+# prek and the cargo tools come from the workflow's setup steps).
+version: 1
+needs:
+  - {kind: tool, name: git, contexts: [develop, ci, release], level: required, why: "version control and worktrees",
+     check: command, fix: install git}
+  - {kind: tool, name: uv, pinned_by: "pyproject.toml#tool.uv.required-version", contexts: [develop, test, ci],
+     level: required, why: "runs the Python tools, helper scripts and the hooks", check: command,
+     fix: "install uv (https://docs.astral.sh/uv/getting-started/installation/)"}
+  - {kind: tool, name: python, pinned_by: .python-version, contexts: [develop, test, ci], level: required,
+     why: "the interpreter uv installs for the gate scripts", check: command, fix: installed by uv sync}
+  - {kind: tool, name: just, min: "1.40", contexts: [develop, test, ci, release], level: required,
+     why: "every command is a recipe", check: command, fix: "just setup-just (or: bash scripts/setup/setup-just.sh)"}
+  - {kind: tool, name: prek, contexts: [develop, ci], level: required,
+     why: "runs the gate hooks (.pre-commit-config.yaml)", check: command, fix: just setup-hooks}
+  - {kind: tool, name: cargo, pinned_by: rust-toolchain.toml, contexts: [develop, test, ci, release], level: required,
+     why: "builds, lints and tests the crate", check: command, fix: "install rustup (https://rustup.rs)"}
+  - {kind: tool, name: cargo-deny, contexts: [develop, ci], level: required,
+     why: "the gate checks advisories, licenses and sources (cargo deny check)", check: command,
+     fix: "cargo install --locked cargo-deny"}
+  - {kind: tool, name: cargo-shear, contexts: [develop, ci], level: required,
+     why: "the gate fails on an unused dependency (cargo shear)", check: command,
+     fix: "cargo install --locked cargo-shear"}
+  - {kind: tool, name: cargo-semver-checks, contexts: [develop, release], level: optional,
+     fallback: "just release and just q-semver stop with the install hint",
+     why: "catches an accidental API break against the last tag", check: command,
+     fix: "cargo install --locked cargo-semver-checks"}
+  - {kind: tool, name: node, contexts: [develop], level: optional, fallback: "skip the markdownlint hook locally",
+     why: "the markdownlint hook runs on Node", check: command, fix: "install Node (fnm)"}
+  - {kind: tool, name: gh, contexts: [develop, release], level: required,
+     why: "pull requests and issues and registry clones", check: command,
+     fix: "install GitHub CLI, then: gh auth login && gh auth setup-git"}
+  - {kind: tool, name: tmux, contexts: [develop], level: optional, fallback: "run Claude Code in a plain terminal",
+     why: "hosts the Claude Code sessions (just cc-1)", check: command, fix: install tmux}
+  - {kind: tool, name: claude, contexts: [develop], level: optional, fallback: "edit by hand without agent sessions",
+     why: "Claude Code is the agent that works in this repo", check: command, fix: "https://claude.com/claude-code"}
+  - {kind: network, hosts: [crates.io, static.crates.io, github.com], contexts: [develop, test, ci, release],
+     level: required, why: "the first build fetches crates and the advisory db; releases push a tag", check: none}

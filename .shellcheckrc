@@ -1,0 +1,9 @@
+# Every optional check on; disable single ones below, each with a reason.
+enable=all
+
+# SC2312: flags every command substitution in a pipeline or argument; `set -euo pipefail` plus
+# explicit `|| true` where a failure is expected already covers it, and it fires on almost every line.
+disable=SC2312
+
+# SC2310: flags functions used in `if`/`&&`; testing a function's result there is the intended use.
+disable=SC2310
