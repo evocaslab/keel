@@ -1,0 +1,188 @@
+# Workspace root: shared tooling only (no installable [project]).
+# Members live in packages/* (libraries and apps alike).
+# license: MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE), the same as the crate in Cargo.toml; a member package
+# declares it in its own [project] table.
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv]
+# Older uv refuses to run here; CI (setup-uv) installs the version from this line.
+required-version = ">=0.13.5"
+# Cooldown: nothing released in the last 7 days resolves (most malicious releases are found by then).
+# One urgent fix: exclude-newer-package = { pkg = "..." }. HQ practices/supply-chain-security.md.
+exclude-newer = "7 days"
+
+[dependency-groups]
+dev = [
+    # [typing]-[BEGIN]
+    # Primary static type checker (strict; also checks match/case exhaustiveness).
+    "basedpyright>=1.37.4",
+    # Fast (Rust) type checker for the edit loop (`just q-fast`); basedpyright stays the gate.
+    "ty>=0.0.89",
+    # [typing]-[END]
+    #
+    # [testing]-[BEGIN]
+    "pytest>=9.1.1",
+    # Run the full suite on all CPU cores (`just q-check`).
+    "pytest-xdist>=3.8.0",
+    # Coverage of the full suite (`just q-check`).
+    "pytest-cov>=7.1.0",
+    # [testing]-[END]
+    #
+    # [linting]-[BEGIN]
+    # Pre-commit runner
+    "prek>=0.5.3",
+    # Main linter/formatter
+    "ruff>=0.17.1",
+    # [linting]-[END]
+    #
+    # [task]-[BEGIN]
+    # Task runner
+    "rust-just>=1.58.0",
+    # [task]-[END]
+    #
+    # [extra_code_quality]-[BEGIN]
+    # Dead code checker
+    "vulture>=2.16",
+    # Code complexity checker
+    "radon>=6.0.1",
+    # [extra_code_quality]-[END]
+    "typer>=0.27.3",
+]
+
+[tool.pytest.ini_options]
+addopts = "--strict-markers --strict-config"
+# Package tests, plus tests of the repo scripts (scripts/) in tests/.
+testpaths = ["packages/*/tests", "tests"]
+# An xfail that passes is a failure: no stale expected failures.
+xfail_strict = true
+# Warnings are errors; ignore a third-party one only by exact message and module, with a reason.
+filterwarnings = ["error"]
+
+# Coverage of the full suite (`just q-check`). Reports land in .quality/.
+[tool.coverage.run]
+branch = true
+source = ["packages"]
+omit = ["*/tests/*"]
+data_file = ".quality/.coverage"
+
+[tool.coverage.report]
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "assert_never\\(",
+]
+skip_empty = true
+
+[tool.ruff]
+line-length = 120
+fix = true
+unsafe-fixes = true
+show-fixes = true
+
+[tool.ruff.lint]
+extend-select = [
+    "ALL",
+]
+extend-ignore = [
+    # Every rule off here has a reason; add one comment line per rule. Prefer fixing the code (see HQ lint-strictness).
+    # D1: missing docstrings; docstrings are written where intent or edge cases are not obvious from types.
+    "D1",
+    # FA: flake8-future-annotations is obsolete on Python 3.14+ (PEP 649 deferred evaluation).
+    "FA",
+    # ANN1: self/cls annotations are inferred by type checkers.
+    "ANN1",
+    # G004: f-strings in logging calls are the repo's style (structlog key=value fields carry the data).
+    "G004",
+    # FLY002: a plain join call is clearer than a static f-string.
+    "FLY002",
+    # TD002, TD003: no author or issue link on TODOs; the backlog (docs/backlog) tracks work instead.
+    "TD002",
+    "TD003",
+    # FIX: TODO-style comments are allowed; the backlog is the source of truth.
+    "FIX",
+    # ANN002, ANN003: *args/**kwargs pass-through needs no annotation (basedpyright checks the call sites).
+    "ANN002",
+    "ANN003",
+    # CPY001: no copyright notice header in source files.
+    "CPY001",
+    # ERA001: false positives on code-like comments and examples.
+    "ERA001",
+    # PLR2044: empty comment lines are used as separators in dependency/config comments.
+    "PLR2044",
+    # TC001, TC002, TC003: runtime imports stay at module level (pydantic/typer resolve annotations at runtime).
+    "TC001",
+    "TC002",
+    "TC003",
+    # COM812: conflicts with `ruff format`.
+    "COM812",
+]
+
+task-tags = [
+    "TODO",
+    "FIXME",
+    "HACK",
+    "XXX",
+    "[",
+]
+
+[tool.ruff.lint.flake8-builtins]
+builtins-allowed-modules = [
+    "typing",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+# https://betterprogramming.pub/3-different-docstring-formats-for-python-d27be81e0d68
+
+[tool.ruff.lint.flake8-comprehensions]
+allow-dict-calls-with-keyword-arguments = true
+
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = [
+    # F401: unused imports are re-exports.
+    "F401",
+]
+
+"**/tests/**" = [
+    # S101: `assert` is how pytest tests check results.
+    "S101",
+    # INP001: test dirs are not packages (no `__init__.py`).
+    "INP001",
+    # PLR2004: expected values in assertions are literals by nature.
+    "PLR2004",
+]
+
+"scripts/**/test_*.py" = [
+    # S101, PLR2004: as for tests; SLF001: the tests of a script reach its private helpers.
+    "S101",
+    "PLR2004",
+    "SLF001",
+]
+
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-base-classes = [
+    "pydantic.BaseModel",
+]
+runtime-evaluated-decorators = [
+    "pydantic.validate_call",
+    "app.command",
+]
+
+[tool.basedpyright]
+# Rules: Use all in "error" level.
+#   Please change non-critical rules to "warning" or disable them explicitly below.
+typeCheckingMode = "all"
+# Warnings fail the gate too.
+failOnWarnings = true
+
+# [disable_explicit]-[BEGIN]
+# We don't need this.
+reportImplicitStringConcatenation = false
+# [disable_explicit]-[END]
+
+# [temporarily_lower_the_level]-[BEGIN]
+# Empty by default: every rule stays at "error". Lowering one is a debt: add a reason and a TECHNICAL_DEBT.md entry.
+# [temporarily_lower_the_level]-[END]

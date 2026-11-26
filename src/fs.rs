@@ -1,0 +1,102 @@
+//! Atomic file writes: a reader sees the old or the new content, never a torn file.
+
+use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::io::{self, Write};
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// How [`atomic_write`] creates the file and its folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mode {
+    /// Unix permission bits of the new file, set at creation (so never briefly wider); `None`: the umask default.
+    pub file: Option<u32>,
+    /// Unix permission bits of missing parent folders; `None`: the umask default. Existing folders are untouched.
+    pub dir: Option<u32>,
+    /// Sync the file before the rename and the folder after it (durable across a power loss, slower).
+    pub fsync: bool,
+}
+
+impl Mode {
+    /// For secrets: file `0600`, folders `0700`, fsync on.
+    #[must_use]
+    pub fn private() -> Self {
+        Self {
+            file: Some(0o600),
+            dir: Some(0o700),
+            fsync: true,
+        }
+    }
+}
+
+/// Write `bytes` to `path` atomically.
+///
+/// The bytes go to a temp file in the same folder (`create_new`, so no clobbering and no symlink following; the
+/// mode is set at creation on unix), are synced when `mode.fsync`, and the file is renamed over `path`; the folder
+/// is then synced. On any error the temp file is removed and `path` is unchanged.
+///
+/// Symlinks: a symlink at `path` is **replaced** by the new file, not followed (the rename swaps the directory
+/// entry), so a planted link cannot redirect the write; keep the target out of untrusted folders anyway.
+///
+/// # Errors
+///
+/// Any I/O error from creating the folder, writing, syncing or renaming.
+pub fn atomic_write(path: &Path, bytes: &[u8], mode: Mode) -> io::Result<()> {
+    let parent = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"))?
+        .to_string_lossy()
+        .into_owned();
+    let mut builder = DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    if let Some(dir) = mode.dir {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(dir);
+    }
+    builder.create(parent)?;
+
+    let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let temp = parent.join(format!(".{name}.{}.{unique}.tmp", std::process::id()));
+    let result = write_and_rename(&temp, path, parent, bytes, mode);
+    if result.is_err() {
+        // Best effort: the original error is the one to report.
+        drop(fs::remove_file(&temp));
+    }
+    result
+}
+
+fn write_and_rename(
+    temp: &Path,
+    path: &Path,
+    parent: &Path,
+    bytes: &[u8],
+    mode: Mode,
+) -> io::Result<()> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if let Some(file) = mode.file {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(file);
+    }
+    let mut file = options.open(temp)?;
+    file.write_all(bytes)?;
+    if mode.fsync {
+        file.sync_all()?;
+    }
+    drop(file);
+    fs::rename(temp, path)?;
+    #[cfg(unix)]
+    if mode.fsync {
+        File::open(parent)?.sync_all()?;
+    }
+    #[cfg(not(unix))]
+    let _ = parent;
+    Ok(())
+}

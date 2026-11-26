@@ -1,0 +1,44 @@
+# Brand source of truth for keel, a shared library of EvoCASLab. keel has no mark of its own: it carries the
+# EvoCASLab umbrella colours (evocaslab/site docs/brand.md) and is written as the plain word "keel".
+# Prose and rules: ../docs/brand.md.
+schema: 1
+
+languages:
+  - {code: en, label: Eng, name: English}
+default_language: en
+
+name:
+  en: keel
+tagline:
+  en: Service basics, kept steady.
+mission:
+  en: Gives every Rust web service the same tested basics (clock, shutdown, tracing, error body, health, guards, config, atomic files), so each service starts from parts that already follow the web-api practices.
+vision:
+  en: A new service needs no hand-written boilerplate for running well; it picks keel's features and spends its code on its own domain.
+
+# EvoCASLab umbrella colours: forest-green accent, hologram-cyan glass.
+roles:
+  paper:          {light: "#F5F8F6", dark: "#0F1714", meaning: {en: Page background}}
+  surface:        {light: "#FFFFFF", dark: "#16211D", meaning: {en: "Cards, inputs"}}
+  ink:            {light: "#13201B", dark: "#E6EFEB", meaning: {en: Body text}}
+  muted:          {light: "#4A5A53", dark: "#A8B8B1", meaning: {en: Secondary text}}
+  primary:        {light: "#0A6B4A", dark: "#4FD1A5", meaning: {en: "The one accent: links, buttons"}}
+  on-primary:     {light: "#FFFFFF", dark: "#08201A", meaning: {en: Text on the accent}}
+  glass:          {light: "#0E7490", dark: "#67D4EE", meaning: {en: Secondary accent, decorative}}
+  focus:          {light: "#13201B", dark: "#E6EFEB", meaning: {en: Keyboard focus ring}}
+
+pairs:
+  - {fg: ink, bg: paper, kind: text, level: aaa, use: Body text on the page}
+  - {fg: muted, bg: paper, kind: text, level: aa, use: Secondary text on the page}
+  - {fg: primary, bg: paper, kind: text, level: aa, use: Link on the page}
+  - {fg: on-primary, bg: primary, kind: text, level: aa, use: Button label on the accent}
+  - {fg: focus, bg: paper, kind: ui, level: aa, use: Focus ring on the page}
+
+fonts:
+  body:
+    family: system-ui
+    fallback: [Segoe UI, Roboto, Noto Sans, sans-serif]
+    note: A library has no site of its own yet; docs render in the platform font.
+
+# No own mark: the EvoCASLab mark (evocaslab/site public/brand/) stands for the lab, the word "keel" for the library.
+assets: []

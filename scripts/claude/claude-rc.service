@@ -1,0 +1,15 @@
+# Starts the Claude Remote Control server (tmux slot "rc") for @REPO@ if it is not running.
+# Installed as ~/.config/systemd/user/claude-rc-@PROJECT@.service by `just cc-rc-autostart`; its timer runs it.
+[Unit]
+Description=Claude Code Remote Control server in tmux (@REPO@)
+
+[Service]
+Type=oneshot
+WorkingDirectory=@REPO@
+# A service has no login locale; the Claude TUI needs UTF-8.
+Environment=LANG=C.UTF-8
+@ENV@
+# Login shell: PATH from the profile, as in a terminal.
+ExecStart=/bin/bash -lc '@SCRIPT@ -C @REPO@ start rc @ARGS@'
+# The tmux server outlives this run; only the script itself belongs to the unit.
+KillMode=process

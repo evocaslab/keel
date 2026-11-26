@@ -1,0 +1,796 @@
+//! Built-in practice tests: what every consumer gets by upgrading (HQ practices/shared-libraries.md, rule 8).
+
+use std::time::Duration;
+
+use axum::body::to_bytes;
+use axum::http::{StatusCode, header};
+use axum::response::IntoResponse;
+use keel::clock::{Clock, FixedClock, SystemClock};
+use keel::error::{ApiError, INTERNAL_DETAIL};
+use keel::health::{Check, liveness, readiness};
+use keel::telemetry::{self, REQUEST_ID_MAX, Style};
+use time::{Duration as Span, OffsetDateTime};
+
+async fn json(
+    response: axum::response::Response,
+) -> (StatusCode, axum::http::HeaderMap, serde_json::Value) {
+    let (parts, body) = response.into_parts();
+    let bytes = to_bytes(body, 1 << 20).await.expect("body");
+    (
+        parts.status,
+        parts.headers,
+        serde_json::from_slice(&bytes).expect("json body"),
+    )
+}
+
+// clock
+
+#[test]
+fn a_fixed_clock_stands_still_until_advanced_and_clones_share_it() {
+    let start = OffsetDateTime::from_unix_timestamp(1_700_000_000).unwrap();
+    let clock = FixedClock::new(start);
+    let other = clock.clone();
+    assert_eq!(clock.now(), start);
+    other.advance(Span::seconds(90));
+    assert_eq!(clock.now(), start + Span::seconds(90));
+    assert_eq!(clock.unix_seconds(), 1_700_000_090);
+    clock.set(start);
+    assert_eq!(other.now(), start);
+}
+
+#[test]
+fn the_system_clock_moves_with_real_time() {
+    let before = OffsetDateTime::now_utc();
+    let now = SystemClock.now();
+    assert!(now >= before && now - before < Span::seconds(5));
+}
+
+// error body
+
+#[tokio::test]
+async fn the_error_body_is_code_detail_and_fields() {
+    let (status, _, body) =
+        json(ApiError::new(StatusCode::NOT_FOUND, "not_found", "no such run").into_response())
+            .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        body,
+        serde_json::json!({"code": "not_found", "detail": "no such run"})
+    );
+}
+
+#[tokio::test]
+async fn validation_errors_list_each_field() {
+    let (status, _, body) =
+        json(ApiError::validation([("email", "invalid"), ("name", "required")]).into_response())
+            .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["code"], "validation_failed");
+    assert_eq!(
+        body["fields"],
+        serde_json::json!({"email": "invalid", "name": "required"})
+    );
+}
+
+#[tokio::test]
+async fn throttled_responses_say_when_to_retry() {
+    let (status, headers, body) = json(ApiError::too_many_requests(30).into_response()).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(headers[header::RETRY_AFTER], "30");
+    assert_eq!(body["code"], "too_many_requests");
+}
+
+#[tokio::test]
+async fn an_internal_error_never_leaks_its_cause() {
+    let secret = "connection to postgres://user:hunter2@db failed";
+    let (status, _, body) = json(ApiError::internal(&secret).into_response()).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(body["detail"], INTERNAL_DETAIL);
+    assert!(!body.to_string().contains("hunter2"));
+}
+
+// health
+
+#[tokio::test]
+async fn liveness_is_ok_uncached_and_checks_nothing() {
+    let (status, headers, body) = json(liveness()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(body, serde_json::json!({"status": "ok"}));
+}
+
+#[tokio::test]
+async fn readiness_is_503_when_any_check_fails_and_names_it() {
+    let (ok_status, _, _) = json(readiness(&[Check::new("database", true)])).await;
+    assert_eq!(ok_status, StatusCode::OK);
+    let (status, headers, body) = json(readiness(&[
+        Check::new("database", false),
+        Check::new("queue", true),
+    ]))
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(body["status"], "unavailable");
+    assert_eq!(
+        body["checks"][0],
+        serde_json::json!({"name": "database", "ok": false})
+    );
+}
+
+// telemetry
+
+#[test]
+fn a_broken_rust_log_falls_back_to_the_default() {
+    assert_eq!(telemetry::filter(Some("warn"), "info").to_string(), "warn");
+    assert_eq!(telemetry::filter(None, "info").to_string(), "info");
+    assert_eq!(telemetry::filter(Some("  "), "info").to_string(), "info");
+    assert_eq!(telemetry::filter(Some("[[bad"), "info").to_string(), "info");
+}
+
+#[test]
+fn journald_is_detected_from_the_environment_value() {
+    assert_eq!(Style::detect(Some("8:12345")), Style::Journald);
+    assert_eq!(Style::detect(Some("")), Style::Plain);
+    assert_eq!(Style::detect(None), Style::Plain);
+}
+
+#[test]
+fn a_plain_client_request_id_is_kept() {
+    assert_eq!(telemetry::request_id(Some("abc-123_X.y")), "abc-123_X.y");
+}
+
+#[test]
+fn an_unsafe_or_missing_request_id_is_replaced_by_a_random_one() {
+    for bad in [
+        Some("a b"),
+        Some("line\nbreak"),
+        Some(""),
+        Some("é"),
+        Some(&"x".repeat(REQUEST_ID_MAX + 1)[..]),
+        None,
+    ] {
+        let id = telemetry::request_id(bad);
+        assert_eq!(id.len(), 32, "{bad:?}");
+        assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
+    }
+    assert_ne!(telemetry::request_id(None), telemetry::request_id(None));
+}
+
+// shutdown
+
+#[tokio::test]
+async fn drain_waits_for_work_but_not_forever() {
+    assert!(keel::shutdown::drain(async {}, Duration::from_secs(1)).await);
+    assert!(!keel::shutdown::drain(std::future::pending::<()>(), Duration::from_millis(20)).await);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn sigterm_ends_the_shutdown_future() {
+    let waiting = tokio::spawn(keel::shutdown::signal());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let status = std::process::Command::new("kill")
+        .args(["-TERM", &std::process::id().to_string()])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    tokio::time::timeout(Duration::from_secs(5), waiting)
+        .await
+        .expect("stopped on SIGTERM")
+        .unwrap();
+}
+
+// guard
+
+mod guard_practices {
+    use axum::Router;
+    use axum::body::Body;
+    use axum::http::{Method, Request, StatusCode, header};
+    use axum::middleware::from_fn_with_state;
+    use axum::response::IntoResponse;
+    use axum::routing::{get, post};
+    use keel::guard::{self, CsrfGuard, SecurityHeaders};
+    use tower::ServiceExt;
+
+    fn app(csrf_guard: CsrfGuard) -> Router {
+        Router::new()
+            .route(
+                "/",
+                get(|| async { "ok" })
+                    .post(|| async { "done" })
+                    .put(|| async { "done" })
+                    .delete(|| async { "done" }),
+            )
+            .route(
+                "/own",
+                post(|| async { ([(header::REFERRER_POLICY, "origin")], "x").into_response() }),
+            )
+            .layer(from_fn_with_state(
+                SecurityHeaders::new(),
+                guard::security_headers,
+            ))
+            .layer(from_fn_with_state(csrf_guard, guard::csrf))
+    }
+
+    async fn send(
+        app: Router,
+        method: Method,
+        headers: &[(&str, &str)],
+    ) -> axum::response::Response {
+        let mut builder = Request::builder()
+            .method(method)
+            .uri("/")
+            .header("host", "app.test");
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        app.oneshot(builder.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+
+    fn with_header() -> CsrfGuard {
+        CsrfGuard::new().require_header("x-requested-with", "keel")
+    }
+
+    #[tokio::test]
+    async fn a_safe_method_is_never_blocked() {
+        let r = send(
+            app(with_header()),
+            Method::GET,
+            &[("origin", "https://evil.test")],
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_cross_origin_post_is_refused_with_the_error_body() {
+        let r = send(
+            app(with_header()),
+            Method::POST,
+            &[
+                ("origin", "https://evil.test"),
+                ("x-requested-with", "keel"),
+            ],
+        )
+        .await;
+        let (status, _, body) = super::json(r).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body["code"], "csrf_rejected");
+    }
+
+    #[tokio::test]
+    async fn a_same_origin_post_passes_whatever_the_scheme() {
+        for origin in ["https://app.test", "http://APP.test"] {
+            let r = send(
+                app(with_header()),
+                Method::POST,
+                &[("origin", origin), ("x-requested-with", "keel")],
+            )
+            .await;
+            assert_eq!(r.status(), StatusCode::OK, "{origin}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_header_alone_passes_without_origin_and_its_absence_refuses() {
+        let ok = send(
+            app(with_header()),
+            Method::DELETE,
+            &[("x-requested-with", "keel")],
+        )
+        .await;
+        assert_eq!(ok.status(), StatusCode::OK);
+        let missing = send(
+            app(with_header()),
+            Method::PUT,
+            &[("origin", "https://app.test")],
+        )
+        .await;
+        assert_eq!(missing.status(), StatusCode::FORBIDDEN);
+        let wrong = send(
+            app(with_header()),
+            Method::POST,
+            &[("x-requested-with", "no")],
+        )
+        .await;
+        assert_eq!(wrong.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn sec_fetch_site_cross_site_is_refused_and_origin_only_mode_needs_a_signal() {
+        let cross = send(
+            app(with_header()),
+            Method::POST,
+            &[
+                ("sec-fetch-site", "cross-site"),
+                ("x-requested-with", "keel"),
+            ],
+        )
+        .await;
+        assert_eq!(cross.status(), StatusCode::FORBIDDEN);
+        let bare = send(app(CsrfGuard::new()), Method::POST, &[]).await;
+        assert_eq!(bare.status(), StatusCode::FORBIDDEN);
+        let same = send(
+            app(CsrfGuard::new()),
+            Method::POST,
+            &[("sec-fetch-site", "same-origin")],
+        )
+        .await;
+        assert_eq!(same.status(), StatusCode::OK);
+        let null = send(app(CsrfGuard::new()), Method::POST, &[("origin", "null")]).await;
+        assert_eq!(null.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn an_allowed_origin_passes_behind_a_proxy_that_rewrites_host() {
+        // The proxy rewrote Host to app.test; the browser's Origin is the public name.
+        let guard = || CsrfGuard::new().allow_origins(["https://public.example"]);
+        let ok = send(
+            app(guard()),
+            Method::POST,
+            &[("origin", "https://public.example")],
+        )
+        .await;
+        assert_eq!(ok.status(), StatusCode::OK);
+        let case = send(
+            app(guard()),
+            Method::POST,
+            &[("origin", "https://PUBLIC.example")],
+        )
+        .await;
+        assert_eq!(case.status(), StatusCode::OK);
+        // Another scheme is another origin; a foreign origin is still refused.
+        let scheme = send(
+            app(guard()),
+            Method::POST,
+            &[("origin", "http://public.example")],
+        )
+        .await;
+        assert_eq!(scheme.status(), StatusCode::FORBIDDEN);
+        let foreign = send(
+            app(guard()),
+            Method::POST,
+            &[("origin", "https://evil.test")],
+        )
+        .await;
+        assert_eq!(foreign.status(), StatusCode::FORBIDDEN);
+        // Sec-Fetch-Site cross-site is refused even for an allowed origin.
+        let cross = send(
+            app(guard()),
+            Method::POST,
+            &[
+                ("origin", "https://public.example"),
+                ("sec-fetch-site", "cross-site"),
+            ],
+        )
+        .await;
+        assert_eq!(cross.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn security_headers_are_present_and_never_overwrite() {
+        let r = send(app(with_header()), Method::GET, &[]).await;
+        let h = r.headers();
+        assert_eq!(h[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(h[header::X_FRAME_OPTIONS], "DENY");
+        assert_eq!(h[header::REFERRER_POLICY], "no-referrer");
+        assert!(
+            h[header::CONTENT_SECURITY_POLICY]
+                .to_str()
+                .unwrap()
+                .contains("frame-ancestors 'none'")
+        );
+        assert!(!h.contains_key(header::STRICT_TRANSPORT_SECURITY));
+
+        let own = Request::builder()
+            .method(Method::POST)
+            .uri("/own")
+            .header("host", "app.test")
+            .header("x-requested-with", "keel")
+            .body(Body::empty())
+            .unwrap();
+        let r = app(with_header()).oneshot(own).await.unwrap();
+        assert_eq!(r.headers()[header::REFERRER_POLICY], "origin");
+    }
+
+    #[tokio::test]
+    async fn hsts_is_opt_in() {
+        let app = Router::new()
+            .route("/", get(|| async { "ok" }))
+            .layer(from_fn_with_state(
+                SecurityHeaders::new().with_hsts(63_072_000),
+                guard::security_headers,
+            ));
+        let r = app
+            .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            r.headers()[header::STRICT_TRANSPORT_SECURITY],
+            "max-age=63072000; includeSubDomains"
+        );
+    }
+}
+
+// allowed hosts
+
+mod allowed_hosts_practices {
+    use axum::Router;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use axum::middleware::from_fn_with_state;
+    use axum::routing::get;
+    use keel::guard::{self, AllowedHosts};
+    use tower::ServiceExt;
+
+    async fn status_for(
+        hosts: AllowedHosts,
+        host: Option<&str>,
+    ) -> (StatusCode, serde_json::Value) {
+        let app = Router::new()
+            .route("/", get(|| async { "ok" }))
+            .layer(from_fn_with_state(hosts, guard::allowed_hosts));
+        let mut builder = Request::builder().uri("/");
+        if let Some(host) = host {
+            builder = builder.header("host", host);
+        }
+        let response = app
+            .oneshot(builder.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let (status, _, body) = if response.status() == StatusCode::OK {
+            (
+                StatusCode::OK,
+                axum::http::HeaderMap::default(),
+                serde_json::Value::Null,
+            )
+        } else {
+            super::json(response).await
+        };
+        (status, body)
+    }
+
+    #[tokio::test]
+    async fn an_empty_list_allows_any_host() {
+        let (status, _) = status_for(AllowedHosts::new(Vec::<String>::new()), Some("x.test")).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn another_host_gets_421_with_the_error_body() {
+        let (status, body) = status_for(AllowedHosts::new(["app.test"]), Some("evil.test")).await;
+        assert_eq!(status, StatusCode::MISDIRECTED_REQUEST);
+        assert_eq!(body["code"], "host_not_allowed");
+        let (status, _) = status_for(AllowedHosts::new(["app.test"]), None).await;
+        assert_eq!(status, StatusCode::MISDIRECTED_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn hosts_match_case_insensitively_and_the_port_counts_unless_ignored() {
+        let list = || AllowedHosts::new(["App.Test"]);
+        assert_eq!(status_for(list(), Some("APP.test")).await.0, StatusCode::OK);
+        assert_eq!(
+            status_for(list(), Some("app.test:8080")).await.0,
+            StatusCode::MISDIRECTED_REQUEST
+        );
+        assert_eq!(
+            status_for(list().ignore_port(), Some("app.test:8080"))
+                .await
+                .0,
+            StatusCode::OK
+        );
+    }
+
+    #[tokio::test]
+    async fn the_status_is_configurable() {
+        let hosts = AllowedHosts::new(["app.test"]).with_status(StatusCode::BAD_REQUEST);
+        assert_eq!(
+            status_for(hosts, Some("x.test")).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+}
+
+// config
+
+mod config_practices {
+    use std::collections::HashMap;
+    use std::fs;
+    use std::path::Path;
+
+    use keel::config::{Secret, env_or_file, first_set, validated_url};
+
+    fn lookup(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> + use<> {
+        let map: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        move |name| map.get(name).cloned()
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("keel-test-{name}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_secret_never_prints() {
+        #[derive(Debug)]
+        struct Config {
+            #[expect(dead_code, reason = "read through Debug only")]
+            key: Secret<String>,
+        }
+        let secret = Secret::new("hunter2".to_owned());
+        assert_eq!(format!("{secret:?}"), "Secret(..)");
+        assert_eq!(format!("{secret}"), "Secret(..)");
+        assert!(
+            !format!(
+                "{:?}",
+                Config {
+                    key: secret.clone()
+                }
+            )
+            .contains("hunter2")
+        );
+        assert_eq!(secret.expose(), "hunter2");
+    }
+
+    #[test]
+    fn a_secret_comes_from_the_value_or_a_trimmed_file() {
+        let get = lookup(&[("KEY", "abc")]);
+        assert_eq!(
+            env_or_file(&get, "KEY", false).unwrap().unwrap().expose(),
+            "abc"
+        );
+        assert!(env_or_file(&get, "OTHER", false).unwrap().is_none());
+
+        let dir = scratch("file");
+        let file = dir.join("key");
+        fs::write(&file, "  from-file\n").unwrap();
+        let path = file.to_str().unwrap();
+        let get = lookup(&[("KEY_FILE", path)]);
+        assert_eq!(
+            env_or_file(&get, "KEY", false).unwrap().unwrap().expose(),
+            "from-file"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn both_forms_or_an_unreadable_file_is_an_error_that_leaks_nothing() {
+        let both = lookup(&[("KEY", "super-secret"), ("KEY_FILE", "/x")]);
+        let err = env_or_file(&both, "KEY", false).unwrap_err();
+        assert!(!err.to_string().contains("super-secret"));
+        let missing = lookup(&[("KEY_FILE", "/nonexistent/keel/key")]);
+        let err = env_or_file(&missing, "KEY", false).unwrap_err();
+        assert_eq!(err.name(), "KEY_FILE");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn strict_permissions_refuse_a_key_file_others_can_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("perms");
+        let file = dir.join("key");
+        fs::write(&file, "k").unwrap();
+        let path = file.to_str().unwrap();
+        let get = lookup(&[("KEY_FILE", path)]);
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(env_or_file(&get, "KEY", true).is_err());
+        assert!(env_or_file(&get, "KEY", false).is_ok());
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(env_or_file(&get, "KEY", true).is_ok());
+        fs::remove_dir_all(Path::new(&dir)).unwrap();
+    }
+
+    #[test]
+    fn the_first_set_name_is_reported_so_a_deprecated_one_can_warn() {
+        let get = lookup(&[("OLD_PORT", "80")]);
+        assert_eq!(
+            first_set(&get, &["NEW_PORT", "OLD_PORT"]),
+            Some(("OLD_PORT".to_owned(), "80".to_owned()))
+        );
+        let both = lookup(&[("NEW_PORT", "81"), ("OLD_PORT", "80")]);
+        assert_eq!(
+            first_set(&both, &["NEW_PORT", "OLD_PORT"]).unwrap().0,
+            "NEW_PORT"
+        );
+        assert!(first_set(&lookup(&[]), &["NEW_PORT"]).is_none());
+    }
+
+    #[test]
+    fn a_url_must_be_absolute_http_without_credentials_query_or_fragment() {
+        let ok = validated_url("https://api.example.com:8443/base/").unwrap();
+        assert_eq!(ok.as_str(), "https://api.example.com:8443/base");
+        assert!(ok.is_https());
+        assert_eq!(ok.host(), "api.example.com:8443");
+        assert!(!validated_url("HTTP://localhost:5000").unwrap().is_https());
+        for bad in [
+            "ftp://x.test",
+            "x.test",
+            "/relative",
+            "http://",
+            "http:///path",
+            "https://user:pw@example.com",
+            "https://x.test/?a=1",
+            "https://x.test/#frag",
+            "https://x .test",
+        ] {
+            let message = validated_url(bad).unwrap_err();
+            assert!(!message.contains("pw"), "{bad}");
+        }
+    }
+}
+
+// fs
+
+mod fs_practices {
+    use std::fs;
+
+    use keel::fs::{Mode, atomic_write};
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("keel-test-{name}-{}", std::process::id()));
+        drop(fs::remove_dir_all(&dir));
+        dir
+    }
+
+    fn entries(dir: &std::path::Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_write_creates_folders_and_replaces_the_old_content() {
+        let dir = scratch("replace");
+        let path = dir.join("sub/data.bin");
+        atomic_write(&path, b"one", Mode::private()).unwrap();
+        atomic_write(&path, b"two", Mode::private()).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"two");
+        assert_eq!(
+            entries(&dir.join("sub")),
+            ["data.bin"],
+            "no temp file stays"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_private_write_is_0600_in_a_0700_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("modes");
+        let path = dir.join("keys/secret");
+        atomic_write(&path, b"k", Mode::private()).unwrap();
+        let mode = |p: &std::path::Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(&dir.join("keys")), 0o700);
+        // An overwrite keeps the mode of the new file, not of the old one.
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o666)).unwrap();
+        atomic_write(&path, b"k2", Mode::private()).unwrap();
+        assert_eq!(mode(&path), 0o600);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_write_leaves_the_old_file_and_no_temp_file() {
+        let dir = scratch("fail");
+        let path = dir.join("target");
+        // The target is a non-empty directory, so the final rename fails after the temp file was written.
+        fs::create_dir_all(path.join("inner")).unwrap();
+        let mode = Mode {
+            file: None,
+            dir: None,
+            fsync: false,
+        };
+        assert!(atomic_write(&path, b"x", mode).is_err());
+        assert_eq!(entries(&dir), ["target"], "the temp file was removed");
+        assert!(path.join("inner").is_dir());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_at_the_target_is_replaced_not_followed() {
+        let dir = scratch("symlink");
+        fs::create_dir_all(&dir).unwrap();
+        let victim = dir.join("victim");
+        fs::write(&victim, "safe").unwrap();
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&victim, &link).unwrap();
+        atomic_write(&link, b"new", Mode::private()).unwrap();
+        assert_eq!(fs::read(&victim).unwrap(), b"safe");
+        assert_eq!(fs::read(&link).unwrap(), b"new");
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+// http client
+
+#[cfg(feature = "client")]
+mod http_practices {
+    use std::time::Duration;
+
+    use keel::http::{ClientConfig, DEFAULT_USER_AGENT, client, strip_url};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    async fn echo_user_agent() -> (String, tokio::task::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!(
+            "http://{}/secret-path?token=abc",
+            listener.local_addr().unwrap()
+        );
+        let task = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0_u8; 4096];
+            let n = stream.read(&mut buf).await.unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                .await
+                .unwrap();
+            String::from_utf8_lossy(&buf[..n]).to_lowercase()
+        });
+        (url, task)
+    }
+
+    #[tokio::test]
+    async fn the_client_sends_the_default_or_a_given_user_agent() {
+        let cfg = ClientConfig::new(Duration::from_secs(2), Duration::from_secs(5));
+        let (url, seen) = echo_user_agent().await;
+        client(&cfg).unwrap().get(&url).send().await.unwrap();
+        assert!(seen.await.unwrap().contains(&format!(
+            "user-agent: {}",
+            DEFAULT_USER_AGENT.to_lowercase()
+        )));
+
+        let (url, seen) = echo_user_agent().await;
+        client(&cfg.clone().user_agent("Probe/1").no_proxy())
+            .unwrap()
+            .get(&url)
+            .send()
+            .await
+            .unwrap();
+        assert!(seen.await.unwrap().contains("user-agent: probe/1"));
+    }
+
+    #[tokio::test]
+    async fn the_total_timeout_is_enforced() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let hold = tokio::spawn(async move {
+            let (_stream, _) = listener.accept().await.unwrap();
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+        let cfg = ClientConfig::new(Duration::from_secs(1), Duration::from_millis(150)).no_proxy();
+        let error = client(&cfg).unwrap().get(&url).send().await.unwrap_err();
+        assert!(error.is_timeout());
+        hold.abort();
+    }
+
+    #[tokio::test]
+    async fn a_logged_error_carries_no_url() {
+        let cfg = ClientConfig::new(Duration::from_secs(1), Duration::from_secs(1)).no_proxy();
+        // Port 1 on loopback refuses the connection.
+        let error = client(&cfg)
+            .unwrap()
+            .get("http://127.0.0.1:1/secret-path?token=abc")
+            .send()
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("token=abc"),
+            "reqwest puts the URL in the message"
+        );
+        let stripped = strip_url(error);
+        assert!(!stripped.to_string().contains("token=abc"));
+        assert!(stripped.url().is_none());
+    }
+}

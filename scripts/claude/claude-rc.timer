@@ -1,0 +1,11 @@
+# Keeps the Claude Remote Control server for @REPO@ running: starts it at boot and restores it within 5 minutes.
+# A user timer: it runs at boot without a login only with lingering on (`sudo loginctl enable-linger $USER`).
+[Unit]
+Description=Keep the Claude Code Remote Control server running (@REPO@)
+
+[Timer]
+OnActiveSec=30s
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target

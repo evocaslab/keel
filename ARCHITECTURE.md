@@ -1,0 +1,128 @@
+# Architecture
+
+Reviewed against the code on 2026-11-12.
+
+keel is a Rust library (a crate, `publish = false`, delivered as a git tag) with the basics every evocaslab web
+service needs: a testable clock, config loading, atomic file writes, graceful shutdown, tracing setup, the JSON error
+body, health responses, CSRF and security-header guards for axum, and an HTTP client with required timeouts. It has no
+process of its own: a service links it, and the "Words inside the library and in callers" table in the README says what
+keel never knows (domain words).
+
+Colours repeat what the shapes already say (person: stadium, service: box, store: cylinder, trigger: hexagon, external:
+dashed outline), see the [palette](https://github.com/evocaslab/hq/blob/main/practices/architecture-diagrams.md#colour).
+
+## Context
+
+```mermaid
+flowchart LR
+    accTitle: Context
+    accDescr: A browser user and the process manager reach a service that links keel. The service calls other HTTP services, writes log lines to a tracing sink and writes files.
+    user(["Service user [person]"]) -->|"requests [HTTP]"| app["Service process with keel [Rust]"]
+    pm{{"Process manager [systemd, Docker]"}} -->|"SIGTERM, ctrl-c [signal]"| app
+    app -->|"calls [HTTPS, client feature]"| up["Upstream HTTP services [external]"]
+    app -->|"log lines [stderr, journald]"| sink["Log sink [external]"]
+    app -->|"atomic writes [files]"| disk[("Files on disk")]
+    classDef person fill:#F2E6ED,stroke:#A8558A,stroke-width:2px,color:#1B1F24
+    classDef service fill:#D9EAF3,stroke:#0072B2,stroke-width:2px,color:#1B1F24
+    classDef store fill:#E0ECE0,stroke:#2E7D32,stroke-width:2px,color:#1B1F24
+    classDef trigger fill:#F1E7D9,stroke:#A35F00,stroke-width:2px,color:#1B1F24
+    classDef external fill:#E9E9E9,stroke:#6E6E6E,stroke-width:2px,color:#1B1F24,stroke-dasharray:5 3
+    class user person
+    class app service
+    class pm trigger
+    class up,sink external
+    class disk store
+```
+
+## Containers
+
+A library has no runnable unit; the only container is the service process that links it. The diagram shows keel's
+parts inside it, with the cargo feature each needs (`Cargo.toml`, `[features]`).
+
+```mermaid
+flowchart TB
+    accTitle: Containers
+    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config and fs. Feature-gated modules are shutdown, telemetry, the axum group of error, health and guard, and the http client.
+    subgraph proc["Service process"]
+        code["Service code [Rust, owns the domain]"]
+        subgraph core["keel always on"]
+            clock["clock [Clock trait]"]
+            config["config [Secret, loaders]"]
+            fsmod["fs [atomic_write]"]
+        end
+        subgraph gated["keel behind features"]
+            shutdown["shutdown [feature shutdown]"]
+            telemetry["telemetry [feature telemetry]"]
+            axumgrp["error, health, guard [feature axum]"]
+            httpc["http [feature client]"]
+        end
+        code --> core
+        code --> gated
+    end
+    pm{{"Process manager [signals]"}} -->|"SIGTERM"| shutdown
+    axumgrp -->|"JSON error body"| user(["Service user [person]"])
+    httpc -->|"HTTPS"| up["Upstream HTTP services [external]"]
+    telemetry -->|"log lines"| sink["Log sink [external]"]
+    fsmod -->|"rename"| disk[("Files on disk")]
+    classDef person fill:#F2E6ED,stroke:#A8558A,stroke-width:2px,color:#1B1F24
+    classDef service fill:#D9EAF3,stroke:#0072B2,stroke-width:2px,color:#1B1F24
+    classDef store fill:#E0ECE0,stroke:#2E7D32,stroke-width:2px,color:#1B1F24
+    classDef trigger fill:#F1E7D9,stroke:#A35F00,stroke-width:2px,color:#1B1F24
+    classDef external fill:#E9E9E9,stroke:#6E6E6E,stroke-width:2px,color:#1B1F24,stroke-dasharray:5 3
+    class code,clock,config,fsmod,shutdown,telemetry,axumgrp,httpc service
+    class pm trigger
+    class user person
+    class up,sink external
+    class disk store
+```
+
+Features and what they pull in: `shutdown` pulls `tokio`; `telemetry` pulls `tracing`, `tracing-subscriber`,
+`getrandom`; `axum` pulls `axum`, `serde`, `tracing`; `client` pulls `reqwest` (rustls). No feature is on
+by default. Always available: `time` only.
+
+## Codemap
+
+One line per module (`src/lib.rs` declares them): what it owns and what it must not know about.
+
+- `src/clock.rs` (always): `Clock`, `SystemClock`, `FixedClock`. Knows only `time`; code takes `&dyn Clock`, never
+  the system time.
+- `src/config.rs` (always): `Secret`, `env_or_file`, `first_set`, `validated_url`. Takes a lookup closure, so it
+  never reads the environment or the clock, and has no I/O dependency but reading a secret file.
+- `src/fs.rs` (always): `atomic_write` and `Mode` (temp file, sync, rename). Knows `std` only.
+- `src/shutdown.rs` (`shutdown`): `signal()` (ctrl-c, SIGTERM) and `drain()`. Knows `tokio`; not the server.
+- `src/telemetry.rs` (`telemetry`): `init`, `filter`, `Style`, request ids. The only module that reads the
+  environment (`RUST_LOG`, `JOURNAL_STREAM`, in `init`); the pure helpers take the values as arguments.
+- `src/error.rs` (`axum`): `ApiError`, `ErrorBody`, `INTERNAL_DETAIL`. Never puts a 500's cause in the body.
+- `src/health.rs` (`axum`): `liveness`, `readiness`, `Check`. Liveness touches no dependency; readiness reports a
+  check's name and result, never its failure text.
+- `src/guard.rs` (`axum`): `CsrfGuard`, `SecurityHeaders`, `AllowedHosts` and their middleware. Builds on
+  `error::ApiError`; knows no route or domain.
+- `src/http.rs` (`client`): `ClientConfig`, `client`, `strip_url`. Both timeouts are required; knows `reqwest` only.
+
+## Flows
+
+None drawn. A request through the guards is a chain of axum layers (`allowed_hosts`, `security_headers`, `csrf`,
+then the handler); failures answer through `ApiError`. The order is the service's choice, shown in the `guard.rs`
+module doc. The modules form no separate contexts, so there is no context map.
+
+## State machines
+
+None: no module keeps a lifecycle. `FixedClock` holds one instant behind a `Mutex`, which is a value, not a state
+machine.
+
+## Invariants
+
+Each is enforced by `tests/architecture.rs` unless noted.
+
+- The environment is read in one place: `telemetry::init`. No other file in `src/` calls `std::env::var` or
+  `env::vars`, and `config` takes a lookup closure instead. (Test: `the_environment_is_read_only_in_telemetry_init`.)
+- `clock`, `config` and `fs` use no optional dependency (`axum`, `tokio`, `tracing`, `reqwest`, `serde`), so they work
+  with no feature on. (Test: `always_on_modules_use_no_optional_dependency`.)
+- Every module behind a feature is declared with `#[cfg(feature = ...)]` in `src/lib.rs`, and `default = []`. (Test:
+  `features_gate_the_optional_modules`.)
+- A 500 never leaks its cause, and a `Secret` never prints: pinned by `tests/practices.rs` and the unit tests in
+  `src/config.rs`.
+- The guards are strict by default but not applied by default: `CsrfGuard::new()` checks Origin and `Sec-Fetch-Site`,
+  and `SecurityHeaders::new()` sets nosniff, DENY framing, `no-referrer` and `DEFAULT_CSP` with HSTS off; a service
+  still adds `guard::csrf` and `guard::security_headers` as layers, and keel cannot enforce that (the README example
+  shows how). (Test: `guard_defaults_are_strict`, plus the behaviour tests in `tests/practices.rs`.)

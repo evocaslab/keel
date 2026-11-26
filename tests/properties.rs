@@ -1,0 +1,168 @@
+//! Property tests for the public pure functions: each test states an invariant and checks it over many generated
+//! inputs. `proptest` shrinks a failing input to a minimal case and records it in `proptest-regressions/`, so a
+//! failure reproduces.
+
+use std::collections::HashMap;
+
+use keel::config::{Secret, env_or_file, first_set, validated_url};
+use keel::guard::AllowedHosts;
+use keel::telemetry::{REQUEST_ID_MAX, request_id};
+use proptest::prelude::*;
+
+/// Characters that stress the URL and host parsers: delimiters, whitespace, controls, case, non-ASCII.
+const NASTY: &str = "aBz09:/@?#.-_ \t\n\0é日[]htps";
+/// A regex character class of plain host-like characters.
+const PLAIN: &str = "[abZ07._xQ-]";
+
+/// Up to `max` characters from the `NASTY` set.
+fn nasty(max: usize) -> impl Strategy<Value = String> {
+    proptest::collection::vec(
+        proptest::sample::select(NASTY.chars().collect::<Vec<char>>()),
+        0..=max,
+    )
+    .prop_map(|chars| chars.into_iter().collect())
+}
+
+/// Up to `max` characters from the `PLAIN` set.
+fn plain(max: usize) -> impl Strategy<Value = String> {
+    proptest::string::string_regex(&format!("{PLAIN}{{0,{max}}}")).expect("valid regex")
+}
+
+fn lookup(map: HashMap<String, String>) -> impl Fn(&str) -> Option<String> {
+    move |name| map.get(name).cloned()
+}
+
+proptest! {
+    #[test]
+    fn validated_url_never_panics_and_an_accepted_url_is_clean_and_stable(
+        scheme in proptest::sample::select(vec!["https://", "http://", "HTTP://", "ftp://", ""]),
+        rest in nasty(24),
+    ) {
+        let input = format!("{scheme}{rest}");
+        let Ok(url) = validated_url(&input) else {
+            return Ok(());
+        };
+        let text = url.as_str();
+        prop_assert!(!text.ends_with('/'), "trailing slash kept: {text:?}");
+        // An `@` in the path is legal; only the authority (the host) must be free of credentials.
+        prop_assert!(!text.contains(['?', '#']) && !url.host().contains('@'), "{text:?}");
+        prop_assert!(!text.chars().any(|c| c.is_whitespace() || c.is_control()), "{text:?}");
+        prop_assert!(!url.host().is_empty(), "{text:?}");
+        prop_assert!(text.contains(url.host()), "{text:?}");
+        prop_assert_eq!(url.to_string(), text);
+        // Idempotent: validating the normalised text gives the same value.
+        let again = validated_url(text);
+        prop_assert_eq!(again.as_ref(), Ok(&url), "not stable: {:?}", text);
+    }
+
+    #[test]
+    fn validated_url_rejections_never_repeat_the_input(secret in plain(12)) {
+        let input = format!("https://user:{secret}@{secret}.example/?token={secret}");
+        let message = validated_url(&input).expect_err("credentials are refused");
+        prop_assert!(secret.len() < 4 || !message.contains(&secret), "{message}");
+    }
+
+    #[test]
+    fn request_id_is_always_safe_to_log_and_a_safe_client_value_is_kept(
+        candidate in nasty(REQUEST_ID_MAX + 8),
+        good in proptest::string::string_regex(&format!("[a-zA-Z0-9._-]{{1,{REQUEST_ID_MAX}}}"))
+            .expect("valid regex"),
+    ) {
+        let id = request_id(Some(&candidate));
+        prop_assert!((1..=REQUEST_ID_MAX).contains(&id.len()), "{id:?}");
+        prop_assert!(
+            id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')),
+            "{id:?}"
+        );
+        prop_assert_eq!(request_id(Some(&good)), good);
+    }
+
+    #[test]
+    fn allowed_hosts_ignores_case_and_surrounding_space_and_an_empty_list_allows_all(
+        name in proptest::string::string_regex(&format!("{PLAIN}{{1,12}}")).expect("valid regex"),
+        flips in proptest::collection::vec(any::<bool>(), 12),
+        port in 0_u32..65_536,
+        anything in nasty(20),
+    ) {
+        let flip: String = name
+            .chars()
+            .zip(flips.iter().cycle())
+            .map(|(c, up)| if *up { c.to_ascii_uppercase() } else { c })
+            .collect();
+        let padded = format!("  {flip}\t");
+        let with_port = format!("{flip}:{port}");
+        let prefixed = format!("x{flip}");
+        let exact = AllowedHosts::new([name.as_str()]);
+        prop_assert!(exact.allows(&flip), "{} vs {}", flip, name);
+        prop_assert!(exact.allows(&padded));
+        prop_assert!(!exact.allows(&with_port), "the port is part of the comparison");
+        let by_name = AllowedHosts::new([name.as_str()]).ignore_port();
+        prop_assert!(by_name.allows(&with_port));
+        prop_assert!(by_name.allows(&flip));
+        prop_assert!(!by_name.allows(&prefixed));
+        prop_assert!(AllowedHosts::new(Vec::<String>::new()).allows(&anything));
+    }
+
+    #[test]
+    fn first_set_returns_the_earliest_listed_name_that_is_set(present in proptest::collection::vec(any::<bool>(), 5)) {
+        let all = ["A", "B", "C", "D", "E"];
+        let set: HashMap<String, String> = all
+            .iter()
+            .zip(&present)
+            .filter(|(_, on)| **on)
+            .map(|(n, _)| ((*n).to_owned(), format!("v-{n}")))
+            .collect();
+        let get = lookup(set.clone());
+        let expected = all.iter().find(|n| set.contains_key(**n));
+        match (first_set(&get, &all), expected) {
+            (Some((name, value)), Some(first)) => {
+                prop_assert_eq!(name, *first);
+                prop_assert_eq!(value, format!("v-{first}"));
+            }
+            (None, None) => {}
+            (got, want) => prop_assert!(false, "{got:?} vs {want:?} for {set:?}"),
+        }
+    }
+
+    #[test]
+    fn env_or_file_value_cases_follow_the_truth_table_and_never_print_the_secret(
+        value in plain(16),
+        with_value in any::<bool>(),
+        with_file in any::<bool>(),
+    ) {
+        let mut map = HashMap::new();
+        if with_value {
+            map.insert("KEY".to_owned(), value.clone());
+        }
+        if with_file {
+            map.insert("KEY_FILE".to_owned(), "/nonexistent/keel-property-test".to_owned());
+        }
+        let got = env_or_file(&lookup(map), "KEY", false);
+        match (with_value, with_file) {
+            (false, false) => prop_assert!(got.expect("ok").is_none()),
+            (true, false) => prop_assert_eq!(got.expect("ok").expect("some").into_inner(), value.clone()),
+            (true, true) => {
+                let err = got.expect_err("ambiguous");
+                prop_assert_eq!(err.name(), "KEY");
+            }
+            (false, true) => {
+                let err = got.expect_err("unreadable");
+                prop_assert_eq!(err.name(), "KEY_FILE");
+            }
+        }
+        let secret = Secret::new(value.clone());
+        if value.len() >= 4 {
+            let shown = format!("{secret:?}{secret}");
+            prop_assert!(!shown.contains(&value));
+        }
+    }
+}
+
+#[test]
+fn request_id_without_a_client_value_is_unique() {
+    assert_ne!(
+        request_id(None),
+        request_id(None),
+        "128 random bits collide"
+    );
+}

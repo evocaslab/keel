@@ -1,0 +1,4 @@
+# Pinned so every machine and CI formats and lints alike; bump with `just setup-upgrade`'s chore (docs/CHORES.md).
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
