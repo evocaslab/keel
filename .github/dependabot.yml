@@ -21,6 +21,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # shellcheck-py tags `v0.11.0.1-1`; Dependabot reads `-1` as a pre-release and proposes the older `v0.11.0.1`.
+    ignore:
+      - dependency-name: https://github.com/shellcheck-py/shellcheck-py
+        versions: ["<= 0.11.0.1"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
