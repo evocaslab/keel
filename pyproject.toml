@@ -19,7 +19,7 @@ dev = [
     # Primary static type checker (strict; also checks match/case exhaustiveness).
     "basedpyright>=1.37.4",
     # Fast (Rust) type checker for the edit loop (`just q-fast`); basedpyright stays the gate.
-    "ty>=0.0.89",
+    "ty>=0.0.107",
     # [typing]-[END]
     #
     # [testing]-[BEGIN]
@@ -32,9 +32,9 @@ dev = [
     #
     # [linting]-[BEGIN]
     # Pre-commit runner
-    "prek>=0.5.3",
+    "prek>=0.5.11",
     # Main linter/formatter
-    "ruff>=0.17.1",
+    "ruff>=0.17.6",
     # [linting]-[END]
     #
     # [task]-[BEGIN]
@@ -48,7 +48,7 @@ dev = [
     # Code complexity checker
     "radon>=6.0.1",
     # [extra_code_quality]-[END]
-    "typer>=0.27.3",
+    "typer>=0.29.2",
 ]
 
 [tool.pytest.ini_options]
