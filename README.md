@@ -1,6 +1,9 @@
 # keel
 
-evocaslab shared Rust library. Rules for libraries: HQ
+The small mechanisms every Rust web service needs to run well: an injectable clock, graceful shutdown, secrets in
+config, atomic file writes, tracing setup, JSON errors, health routes, CSRF and security-header guards, and an HTTP
+client with required timeouts. No framework, storage or schema of its own. Part of
+[evocaslab](https://github.com/evocaslab); rules for its shared libraries: HQ
 [shared-libraries](https://github.com/evocaslab/hq/blob/main/practices/shared-libraries.md).
 
 ## Install
