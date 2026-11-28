@@ -19,7 +19,7 @@ dev = [
     # Primary static type checker (strict; also checks match/case exhaustiveness).
     "basedpyright>=1.37.4",
     # Fast (Rust) type checker for the edit loop (`just q-fast`); basedpyright stays the gate.
-    "ty>=0.0.89",
+    "ty>=0.0.107",
     # [typing]-[END]
     #
     # [testing]-[BEGIN]
