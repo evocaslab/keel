@@ -34,7 +34,7 @@ dev = [
     # Pre-commit runner
     "prek>=0.5.3",
     # Main linter/formatter
-    "ruff>=0.17.1",
+    "ruff>=0.17.6",
     # [linting]-[END]
     #
     # [task]-[BEGIN]
