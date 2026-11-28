@@ -48,7 +48,7 @@ dev = [
     # Code complexity checker
     "radon>=6.0.1",
     # [extra_code_quality]-[END]
-    "typer>=0.27.3",
+    "typer>=0.29.2",
 ]
 
 [tool.pytest.ini_options]
