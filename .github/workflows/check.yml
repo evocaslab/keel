@@ -19,8 +19,9 @@ concurrency:
 jobs:
   gate:
     # Private repo: the org's self-hosted runners when the repo variable RUNNER is set (["self-hosted","hq-ci"]),
-    # GitHub-hosted otherwise (HQ practices/github-actions-runners.md, rule 6).
-    runs-on: ${{ vars.RUNNER && fromJSON(vars.RUNNER) || 'ubuntu-latest' }}
+    # GitHub-hosted otherwise (HQ practices/github-actions-runners.md, rule 6). A public repo never uses a self-hosted
+    # runner (a fork's pull request could run code on it, rule 1), so the variable counts only while the repo is private.
+    runs-on: ${{ (github.event.repository.private && vars.RUNNER) && fromJSON(vars.RUNNER) || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

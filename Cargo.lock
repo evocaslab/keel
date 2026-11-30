@@ -286,6 +286,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "evocaslab-keel"
+version = "0.5.1"
+dependencies = [
+ "axum",
+ "evocaslab-keel",
+ "getrandom 0.4.3",
+ "proptest",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -682,24 +700,6 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "keel"
-version = "0.5.1"
-dependencies = [
- "axum",
- "getrandom 0.4.3",
- "keel",
- "proptest",
- "reqwest",
- "serde",
- "serde_json",
- "time",
- "tokio",
- "tower",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]

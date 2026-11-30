@@ -6,6 +6,14 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+### Changed
+
+- The package is named `evocaslab-keel` (umbrella prefix, HQ practices/naming-and-rebrand.md); the library keeps the
+  import name `keel` (`[lib] name`). No code change. __Migration__: add `package = "evocaslab-keel"` to the `keel`
+  dependency line with the new tag (`use keel::...` stays) and run `cargo update -p evocaslab-keel`.
+- CI: the check job uses the self-hosted runner of the `RUNNER` variable only while the repo is private; a public repo
+  always runs on GitHub-hosted runners. A Pages deploy workflow draft for the docs site.
+
 ## [0.5.1] - 2026-11-26
 
 ### Changed

@@ -19,7 +19,8 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
 ## Steps
 
 1. Add the dependency pinned to a release tag, never a branch, with only the features you need:
-   `keel = { git = "https://github.com/evocaslab/keel", tag = "vX.Y.Z", features = ["axum"] }`.
+   `keel = { git = "https://github.com/evocaslab/keel", tag = "vX.Y.Z", package = "evocaslab-keel", features = ["axum"] }`
+   (the package is `evocaslab-keel` after v0.5.1, the import stays `keel`).
    Features: `shutdown` (tokio), `telemetry` (tracing), `axum` (error, health, guard), `client` (reqwest);
    `clock`, `config` and `fs` need none.
 2. Pick the module:
@@ -33,7 +34,7 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
    - health: `health::liveness()` touches no dependency; `health::readiness(&checks)` returns 503 with check names only;
    - guards: layer `guard::allowed_hosts`, `guard::csrf` and `guard::security_headers` with their config structs;
    - HTTP: `http::client(&ClientConfig::new(connect, total))`; log errors through `http::strip_url`.
-3. Run the service's own gate. To upgrade, change the tag, run `cargo update -p keel` and read `CHANGELOG.md`
+3. Run the service's own gate. To upgrade, change the tag, run `cargo update -p evocaslab-keel` and read `CHANGELOG.md`
    between the two tags, the Migration lines first.
 
 ## Rules
