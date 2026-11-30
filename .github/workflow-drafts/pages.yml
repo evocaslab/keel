@@ -1,0 +1,62 @@
+# Draft (from evocaslab/repo-template): GitHub runs workflows only from .github/workflows/. Move this file there once
+# the repo is public (Pages needs a public repo on the free plan). The site is served at
+# https://docs.evocaslab.com/keel/ through the org site's custom domain; never link the github.io URL (HQ
+# practices/public-repo-standard.md, docs site). The site is the crate's rustdoc (all features) with an index page
+# that sends the reader to the `keel` docs.
+# Repo settings, once: Pages source "GitHub Actions"
+#   gh api -X POST repos/evocaslab/keel/pages -f build_type=workflow
+# and the `github-pages` environment limited to the `main` branch (Settings > Environments > github-pages).
+# Actions are pinned by commit SHA (the tag in the comment); Dependabot's github-actions updates keep them current.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time; a running deploy is never cancelled half-way.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      # rustup installs the toolchain pinned in rust-toolchain.toml on the first cargo call.
+      - name: Build the rustdoc site into _site/
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: |
+          cargo doc --no-deps --all-features --locked
+          mkdir -p _site
+          cp -R target/doc/. _site/
+          printf '%s\n' '<!doctype html><meta charset="utf-8"><title>keel</title>' \
+            '<link rel="canonical" href="https://docs.evocaslab.com/keel/keel/">' \
+            '<meta http-equiv="refresh" content="0; url=keel/">' \
+            '<a href="keel/">keel API docs</a>' > _site/index.html
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    # Only this job may deploy: OIDC token, no stored secret.
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

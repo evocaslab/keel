@@ -10,7 +10,7 @@ parts:
   reasoning:
     present: [docs/decisions/]
   design:
-    present: [ARCHITECTURE.md, docs/use-cases.md]
+    present: [ARCHITECTURE.md, docs/use-cases.md, docs/user-stories.md]
   contract:
     present: [README.md, CHANGELOG.md]
   trust:
@@ -19,3 +19,5 @@ parts:
     exempt: one maintainer and no outside contributions yet; the README Develop section covers setup
   agents:
     present: [AGENTS.md, skills/keel/SKILL.md]
+boundaries: # the feature rules of Cargo.toml: each optional dependency stays in the modules its feature gates
+  cmd: [bash, scripts/docs/boundaries.sh]

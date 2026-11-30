@@ -1,5 +1,7 @@
 [package]
-name = "keel"
+# Package name with the umbrella prefix, import name `keel` (HQ practices/naming-and-rebrand.md rules 2-4):
+# consumers write `keel = { git = "...", tag = "...", package = "evocaslab-keel" }` and keep `use keel::...`.
+name = "evocaslab-keel"
 version = "0.5.1"
 edition = "2024"
 # MSRV = the pinned toolchain's minor (rust-toolchain.toml; HQ practices/rust-service.md): a private, tag-delivered
@@ -11,6 +13,9 @@ license = "MIT OR Apache-2.0"
 readme = "README.md"
 # Private library: `cargo publish` is refused; delivery is a git tag (HQ practices/shared-libraries.md).
 publish = false
+
+[lib]
+name = "keel"
 
 # Document every cargo feature here, one comment line each, and what it pulls in.
 [features]
@@ -36,7 +41,7 @@ tracing = { version = "0.1.44", optional = true }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "env-filter", "ansi", "std"], optional = true }
 
 [dev-dependencies]
-keel = { path = ".", features = ["shutdown", "telemetry", "axum", "client"] }
+keel = { path = ".", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
 axum = { version = "0.8.9", default-features = false, features = ["json", "tokio", "http1"] }
 tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }

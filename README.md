@@ -15,6 +15,9 @@ A git dependency pinned to a tag, never a branch (`Cargo.lock` records the commi
 keel = { git = "https://github.com/evocaslab/keel", tag = "v0.5.1", features = ["shutdown", "telemetry", "axum", "client"] }
 ```
 
+From the first release after v0.5.1 the package is named `evocaslab-keel` (the import stays `keel`): add
+`package = "evocaslab-keel"` to that line when you move to the new tag.
+
 Features: `shutdown` (tokio), `telemetry` (tracing), `axum` (error, health, guard), `client` (reqwest with rustls). `config` and `fs` need none.
 
 ## Use
@@ -46,7 +49,8 @@ clock.advance(time::Duration::seconds(30));
 assert_eq!(clock.unix_seconds(), 30);
 ```
 
-More in `cargo doc --open`. Who uses which module, and why: [docs/use-cases.md](docs/use-cases.md).
+More in `cargo doc --open`. Who uses which module, and why: [docs/use-cases.md](docs/use-cases.md); each goal with
+its test: [docs/user-stories.md](docs/user-stories.md); decisions: [docs/decisions/](docs/decisions/README.md).
 
 ## Use with AI agents
 
@@ -75,7 +79,8 @@ this is one crate with feature flags, and a word that needs caller meaning stays
 
 ## Upgrading
 
-1. Change `tag = "vX.Y.Z"` in the consumer's `Cargo.toml`, run `cargo update -p keel`.
+1. Change `tag = "vX.Y.Z"` in the consumer's `Cargo.toml`, run `cargo update -p evocaslab-keel` (`-p keel` for
+   v0.5.1 and older).
 2. Read [CHANGELOG.md](CHANGELOG.md) between the two tags, the __Migration__ lines first.
 3. Run the consumer's gate and its compatibility test; if red, stay on the old tag and file an item.
 
