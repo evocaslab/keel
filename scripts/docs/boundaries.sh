@@ -24,11 +24,11 @@ check() {
     for file in $(grep -rlE "^[^/]*\\b${crate}::" src || true); do
         ok=0
         for allowed in "$@"; do
-            if [ "$file" = "$allowed" ]; then
+            if [[ "${file}" = "${allowed}" ]]; then
                 ok=1
             fi
         done
-        if [ "$ok" -eq 0 ]; then
+        if [[ "${ok}" -eq 0 ]]; then
             echo "boundary: ${file} uses ${crate} (allowed only in: $*)"
             problems=$((problems + 1))
         fi
@@ -43,7 +43,7 @@ check tracing src/error.rs src/guard.rs src/health.rs src/telemetry.rs
 check tracing_subscriber src/telemetry.rs
 check getrandom src/telemetry.rs
 
-if [ "$problems" -gt 0 ]; then
+if [[ "${problems}" -gt 0 ]]; then
     echo "${problems} boundary problem(s)" >&2
     exit 1
 fi

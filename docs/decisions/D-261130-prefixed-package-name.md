@@ -36,7 +36,7 @@ accepting that each consumer adds `package = "evocaslab-keel"` to its dependency
 ## Consequences
 
 - Good: `use keel::...` stays; the name can be published later without a second rename.
-- Bad: one manifest change per consumer at the upgrade (a __Migration__ line in `CHANGELOG.md`); `cargo update -p`
+- Bad: one manifest change per consumer at the upgrade (a **Migration** line in `CHANGELOG.md`); `cargo update -p`
   takes the new package name.
 
 ## Confirmation
