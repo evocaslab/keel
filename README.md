@@ -1,9 +1,15 @@
 # keel
 
-The small mechanisms every Rust web service needs to run well: an injectable clock, graceful shutdown, secrets in
-config, atomic file writes, tracing setup, JSON errors, health routes, CSRF and security-header guards, and an HTTP
-client with required timeouts. No framework, storage or schema of its own. Part of
-[evocaslab](https://github.com/evocaslab); rules for its shared libraries: HQ
+keel is a Rust library with the small mechanisms every web service needs to run well, for services that would
+otherwise write them again.
+
+- **What.** An injectable clock, graceful shutdown, secrets in config, atomic file writes, tracing setup, JSON errors,
+  health routes, CSRF and security-header guards, and an HTTP client with required timeouts.
+- **Why.** No framework, storage or schema of its own, so any service can use it; each practice of HQ
+  [web-api](https://github.com/evocaslab/hq/blob/main/practices/web-api.md) is asserted by a test.
+- **How.** Add `keel` as a git dependency pinned to a tag, with the features you need (see [Install](#install)).
+
+Part of [evocaslab](https://github.com/evocaslab); rules for its shared libraries: HQ
 [shared-libraries](https://github.com/evocaslab/hq/blob/main/practices/shared-libraries.md).
 
 ## Install
@@ -81,7 +87,7 @@ this is one crate with feature flags, and a word that needs caller meaning stays
 
 1. Change `tag = "vX.Y.Z"` in the consumer's `Cargo.toml`, run `cargo update -p evocaslab-keel` (`-p keel` for
    v0.5.1 and older).
-2. Read [CHANGELOG.md](CHANGELOG.md) between the two tags, the __Migration__ lines first.
+2. Read [CHANGELOG.md](CHANGELOG.md) between the two tags, the **Migration** lines first.
 3. Run the consumer's gate and its compatibility test; if red, stay on the old tag and file an item.
 
 A fix needed in the library is a branch here and a new patch release, never a `[patch]` in the consumer.
