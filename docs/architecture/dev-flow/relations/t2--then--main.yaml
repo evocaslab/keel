@@ -1,0 +1,4 @@
+id: t2--then--main
+from: t2
+to: main
+label: "merge"

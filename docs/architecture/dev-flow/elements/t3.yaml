@@ -1,0 +1,6 @@
+id: t3
+kind: component
+name: "T3 train on main"
+tags: [tier, final]
+lane: Main
+description: "None beyond T2 and CI `check.yml`: a library has no image or environment."
