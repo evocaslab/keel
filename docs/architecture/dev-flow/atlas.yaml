@@ -1,0 +1,8 @@
+# keel's path from commit to a release tag as an Atlas model (HQ practices/dev-flow.md). Hand-written.
+format: atlas/0
+workspace: dev-flow
+title: "keel dev flow: tiers and checks"
+sources:
+  - {repo: evocaslab/keel, path: ., model: docs/architecture/dev-flow/}
+imports: []
+exports: []

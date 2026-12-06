@@ -1,0 +1,6 @@
+id: t0
+kind: component
+name: "T0 commit"
+tags: [tier]
+lane: Commit
+description: "prek hooks on the changed files (cargo fmt, clippy, ruff, markdownlint, gitleaks). Blocks the commit."
