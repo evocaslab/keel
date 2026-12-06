@@ -1,0 +1,6 @@
+id: t2
+kind: component
+name: "T2 landing gate"
+tags: [tier]
+lane: Land
+description: "`just q-check` on the branch merged with origin/main (fmt, clippy, doc, test, shear, deny, ruff, basedpyright, pytest); then merge and push. Blocks the landing. CI `check.yml` runs the same on push."

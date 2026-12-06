@@ -1,0 +1,4 @@
+id: main--then--rel
+from: main
+to: rel
+label: "tag"
