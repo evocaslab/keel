@@ -1,0 +1,6 @@
+id: t1
+kind: component
+name: "T1 push"
+tags: [tier]
+lane: Push
+description: "`just q-gate-bg` (result: `just q-gate-result`): the full gate in the background on the branch; advisory."

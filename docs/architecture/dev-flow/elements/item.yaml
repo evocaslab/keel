@@ -1,0 +1,6 @@
+id: item
+kind: component
+name: "Backlog item"
+tags: [initial]
+lane: Plan
+description: "One item (`docs/backlog/B-*.md`), worked in its own worktree branch off origin/main."

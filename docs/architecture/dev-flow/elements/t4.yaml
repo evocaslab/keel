@@ -1,0 +1,6 @@
+id: t4
+kind: component
+name: "T4 nightly"
+tags: [tier]
+lane: Nightly
+description: "None scheduled yet; `just q-secrets` (whole history) and `cargo deny check` (advisories) are run by hand or by HQ's `repos-security`. Findings become backlog items."
