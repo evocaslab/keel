@@ -68,6 +68,13 @@ This file holds only what is specific to this repo; it wins where the two differ
   [practices/agent-instructions.md](https://github.com/evocaslab/hq/blob/main/practices/agent-instructions.md).
 - Dev flow: this repo is a library (tiers T0 to T2 at landing, release gate by `just release`, no environments); the
   path as an Atlas model is `docs/architecture/dev-flow/` ([HQ dev-flow](https://github.com/evocaslab/hq/blob/main/practices/dev-flow.md)).
+- T0 commit: the prek commit hooks. T1 push: `just q-gate-bg`, advisory. T2 landing: `just q-check` on the branch
+  merged with `origin/main`, run by the maintainer's ship command, which updates main. T3 after merge: `check.yml` on
+  `main`. T4 nightly: none. A red T3 or T4 blocks a deploy and a release tag, never a landing.
+- A refusal at commit or landing is fixed at its cause on the branch, then run again. Never `--no-verify` or `SKIP=`,
+  never a hand-written push to main; a weakened gate needs a `Gate-change:` line.
+- WIP is committed and pushed to the work branch too. An unlanded or WIP branch merges `origin/main` first, then
+  continues, and lands only by the dev flow.
 - Conformance: edit-rule-present, dev-flow
 
 ## Gate integrity
@@ -123,9 +130,8 @@ git worktree add -b <type>/<short-name> .worktrees/<short-name> origin/main
 - Branches: `feat/…`, `fix/…`, `chore/…`, `docs/…`. Worktrees stay in `.worktrees/` (gitignored).
 - Push every commit right away; work in progress goes to the work branch only. Never leave `main` ahead of
   `origin/main`.
-- Land when the gate is green: merge `origin/main` into the branch, then in the primary checkout
-  `git checkout main && git pull && git merge <branch> && git push origin main`, remove the worktree,
-  run `just git-cleanup`.
+- Land when the gate is green, only by the T2 step of the development flow, which merges `origin/main` first and
+  gates the merged tree; then remove the worktree and run `just git-cleanup`.
 - Do not land, and ask instead, when the user wants to review first or asked for a PR, the gate
   fails, a merge conflict was not trivial, or the change is hard to undo (data, secrets, CI, deploy).
 
