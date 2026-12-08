@@ -27,7 +27,7 @@ tag="v${version}"
 
 cd "$(git rev-parse --show-toplevel)"
 scripts/release/check.sh "${tag}"
-scripts/quality/gate.sh passed
+just q-passed
 if ! grep -Eq "^## \[${version//./\\.}\]" CHANGELOG.md; then
     echo "release: CHANGELOG.md has no '## [${version}]' section" >&2
     exit 1
