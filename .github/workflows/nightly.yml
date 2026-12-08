@@ -1,0 +1,41 @@
+# T4, once a day on `main`: the full gate (`just q-check`, which re-reads the advisory database through cargo-deny)
+# and a gitleaks scan of the whole history. A red run blocks the next release tag, never a landing.
+# Public repo: GitHub-hosted runners only. Actions are pinned by full commit SHA.
+name: nightly
+
+on:
+  schedule:
+    - cron: "13 2 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The history scan needs every commit.
+          fetch-depth: 0
+          persist-credentials: false
+      # uv version from `required-version` in pyproject.toml; the Rust toolchain comes from rust-toolchain.toml.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-deny,cargo-shear
+      - name: Run the gate
+        run: uv run just q-check
+      - name: Scan the whole history for secrets
+        run: uv run just q-secrets
+      - name: No fixer changed a file
+        run: git diff --exit-code
