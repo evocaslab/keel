@@ -15,6 +15,7 @@ each use case below names the module and the cargo feature that serves it. The a
 | expose liveness and readiness routes | the orchestrator restarts a dead process and waits for a ready one | `health::liveness`, `readiness` (`axum`) |
 | refuse unknown hosts, cross-site writes and missing security headers | the service is safe behind a proxy and in a browser | `guard::AllowedHosts`, `CsrfGuard`, `SecurityHeaders` (`axum`) |
 | call another HTTP service with timeouts that cannot be forgotten | one slow upstream never blocks the service | `http::client`, `ClientConfig`, `strip_url` (`client`) |
+| bound what requests without a session can write | a flood fills neither the database nor the log | `window::FixedWindows` (always) |
 
 ## Not a use case
 

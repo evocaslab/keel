@@ -1,6 +1,6 @@
 ---
 name: keel
-description: Use the keel Rust library (clock, config secrets, atomic file writes, graceful shutdown, tracing init, JSON error body, health routes, host and CSRF guards, HTTP client with timeouts) in a Rust web service. Use when a Cargo.toml depends on keel, or when you add time, config, shutdown, logging, errors, health checks, request guards or an HTTP client to a service that could use it.
+description: Use the keel Rust library (clock, config secrets, atomic file writes, graceful shutdown, tracing init, JSON error body, health routes, host and CSRF guards, HTTP client with timeouts, fixed-window counters) in a Rust web service. Use when a Cargo.toml depends on keel, or when you add time, config, shutdown, logging, errors, health checks, request guards, write limits or an HTTP client to a service that could use it.
 license: MIT OR Apache-2.0
 ---
 
@@ -22,7 +22,7 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
    `keel = { git = "https://github.com/evocaslab/keel", tag = "vX.Y.Z", package = "evocaslab-keel", features = ["axum"] }`
    (the package is `evocaslab-keel` after v0.5.1, the import stays `keel`).
    Features: `shutdown` (tokio), `telemetry` (tracing), `axum` (error, health, guard), `client` (reqwest);
-   `clock`, `config` and `fs` need none.
+   `clock`, `config`, `fs` and `window` need none.
 2. Pick the module:
    - time: take a `&dyn keel::clock::Clock` (or a generic) and pass `SystemClock` in `main`, `FixedClock` in tests;
    - config: `config::env_or_file(get, "NAME", strict_perms)` returns a `Secret`; `validated_url` for a base URL;
@@ -33,7 +33,9 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
    - errors: return `error::ApiError` from handlers (`{code, detail, fields}`); a 500 logs its cause and leaks nothing;
    - health: `health::liveness()` touches no dependency; `health::readiness(&checks)` returns 503 with check names only;
    - guards: layer `guard::allowed_hosts`, `guard::csrf` and `guard::security_headers` with their config structs;
-   - HTTP: `http::client(&ClientConfig::new(connect, total))`; log errors through `http::strip_url`.
+   - HTTP: `http::client(&ClientConfig::new(connect, total))`; log errors through `http::strip_url`;
+   - write limits: `window::FixedWindows::new(length, clock)` bounds what unauthenticated traffic writes (`hit` for
+     "record the first N", `within` for a refusal with the time left); it is not a per-client throttle.
 3. Run the service's own gate. To upgrade, change the tag, run `cargo update -p evocaslab-keel` and read `CHANGELOG.md`
    between the two tags, the Migration lines first.
 
