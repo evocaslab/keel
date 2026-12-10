@@ -6,6 +6,12 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+### Added
+
+- `window::FixedWindows` (no feature): counts per key in fixed time windows with an injected `Clock`, to bound what
+  traffic without a session can write to a database and a log. `hit` counts, `within` refuses a full window with the
+  time left.
+
 ### Changed
 
 - The package is named `evocaslab-keel` (umbrella prefix, HQ practices/naming-and-rebrand.md); the library keeps the

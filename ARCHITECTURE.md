@@ -1,10 +1,11 @@
 # Architecture
 
-Reviewed against the code on 2026-11-12.
+Reviewed against the code on 2026-12-10.
 
 keel is a Rust library (a crate, `publish = false`, delivered as a git tag) with the basics every evocaslab web
 service needs: a testable clock, config loading, atomic file writes, graceful shutdown, tracing setup, the JSON error
-body, health responses, CSRF and security-header guards for axum, and an HTTP client with required timeouts. It has no
+body, health responses, CSRF and security-header guards for axum, an HTTP client with required timeouts, and
+fixed-window counters. It has no
 process of its own: a service links it, and the "Words inside the library and in callers" table in the README says what
 keel never knows (domain words).
 
@@ -42,13 +43,14 @@ parts inside it, with the cargo feature each needs (`Cargo.toml`, `[features]`).
 ```mermaid
 flowchart TB
     accTitle: Containers
-    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config and fs. Feature-gated modules are shutdown, telemetry, the axum group of error, health and guard, and the http client.
+    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config, fs and window. Feature-gated modules are shutdown, telemetry, the axum group of error, health and guard, and the http client.
     subgraph proc["Service process"]
         code["Service code [Rust, owns the domain]"]
         subgraph core["keel always on"]
             clock["clock [Clock trait]"]
             config["config [Secret, loaders]"]
             fsmod["fs [atomic_write]"]
+            winmod["window [FixedWindows]"]
         end
         subgraph gated["keel behind features"]
             shutdown["shutdown [feature shutdown]"]
@@ -69,7 +71,7 @@ flowchart TB
     classDef store fill:#E0ECE0,stroke:#2E7D32,stroke-width:2px,color:#1B1F24
     classDef trigger fill:#F1E7D9,stroke:#A35F00,stroke-width:2px,color:#1B1F24
     classDef external fill:#E9E9E9,stroke:#6E6E6E,stroke-width:2px,color:#1B1F24,stroke-dasharray:5 3
-    class code,clock,config,fsmod,shutdown,telemetry,axumgrp,httpc service
+    class code,clock,config,fsmod,winmod,shutdown,telemetry,axumgrp,httpc service
     class pm trigger
     class user person
     class up,sink external
@@ -89,6 +91,8 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
 - `src/config.rs` (always): `Secret`, `env_or_file`, `first_set`, `validated_url`. Takes a lookup closure, so it
   never reads the environment or the clock, and has no I/O dependency but reading a secret file.
 - `src/fs.rs` (always): `atomic_write` and `Mode` (temp file, sync, rename). Knows `std` only.
+- `src/window.rs` (always): `FixedWindows`, counts per key in fixed time windows, in memory. Takes a `Clock`; does not
+  know what a key stands for.
 - `src/shutdown.rs` (`shutdown`): `signal()` (ctrl-c, SIGTERM) and `drain()`. Knows `tokio`; not the server.
 - `src/telemetry.rs` (`telemetry`): `init`, `filter`, `Style`, request ids. The only module that reads the
   environment (`RUST_LOG`, `JOURNAL_STREAM`, in `init`); the pure helpers take the values as arguments.
@@ -107,8 +111,8 @@ module doc. The modules form no separate contexts, so there is no context map.
 
 ## State machines
 
-None: no module keeps a lifecycle. `FixedClock` holds one instant behind a `Mutex`, which is a value, not a state
-machine.
+None: no module keeps a lifecycle. `FixedClock` holds one instant behind a `Mutex`, and `FixedWindows` a map of
+counts: values, not state machines.
 
 ## Invariants
 
@@ -116,7 +120,7 @@ Each is enforced by `tests/architecture.rs` unless noted.
 
 - The environment is read in one place: `telemetry::init`. No other file in `src/` calls `std::env::var` or
   `env::vars`, and `config` takes a lookup closure instead. (Test: `the_environment_is_read_only_in_telemetry_init`.)
-- `clock`, `config` and `fs` use no optional dependency (`axum`, `tokio`, `tracing`, `reqwest`, `serde`), so they work
+- `clock`, `config`, `fs` and `window` use no optional dependency (`axum`, `tokio`, `tracing`, `reqwest`, `serde`), so they work
   with no feature on. (Test: `always_on_modules_use_no_optional_dependency`.)
 - Every module behind a feature is declared with `#[cfg(feature = ...)]` in `src/lib.rs`, and `default = []`. (Test:
   `features_gate_the_optional_modules`.)
