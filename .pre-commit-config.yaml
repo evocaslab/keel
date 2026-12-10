@@ -52,6 +52,8 @@ repos:
     rev: v0.10.0
     hooks:
     -   id: pre-commit-update
+        # Manual stage: a commit must not move hook revisions.
+        stages: [manual]
 
   # TODO: Restore on the system that support latest Node.js.
   # - repo: https://github.com/JoC0de/pre-commit-prettier
