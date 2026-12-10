@@ -11,6 +11,7 @@
 //! | [`config`] | always | `Secret`, `NAME` / `NAME_FILE` loading, deprecated-name fallback, URL validation |
 //! | [`fs`] | always | `atomic_write` (temp file, fsync, rename) |
 //! | [`http`] | `client` | a `reqwest` client with required timeouts, `strip_url` |
+//! | [`window`] | always | `FixedWindows`, counts per key in fixed time windows |
 //!
 //! Each practice of HQ `web-api` and `observability-and-incidents` is a test in `tests/practices.rs`.
 #![deny(missing_docs)]
@@ -30,3 +31,4 @@ pub mod http;
 pub mod shutdown;
 #[cfg(feature = "telemetry")]
 pub mod telemetry;
+pub mod window;

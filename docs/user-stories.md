@@ -1,6 +1,6 @@
 # User stories: keel
 
-Reviewed against the code on 2026-11-30.
+Reviewed against the code on 2026-12-10.
 
 One entry per goal a service developer reaches with keel, the Given/When/Then lines that confirm it, and the test in
 `tests/practices.rs` that proves it. Status: `built` (every line names a test that exists), `partial`, `planned`, `gap`.
@@ -19,6 +19,7 @@ The short table of the same goals, with the module and cargo feature of each, is
 | US-7 | expose liveness and readiness routes                | service developer       | built  |
 | US-8 | refuse unknown hosts and cross-site writes          | service developer       | built  |
 | US-9 | call another HTTP service with required timeouts    | service developer       | built  |
+| US-10 | bound what traffic without a session can write     | service developer       | built  |
 
 ## US-1: inject the current time
 
@@ -188,6 +189,24 @@ accept:
     test: the_total_timeout_is_enforced
   - gwt: Given a failed request, when its error is logged, then it carries no URL.
     test: a_logged_error_carries_no_url
+proof:
+  cmd: cargo test --all-features
+```
+
+## US-10: bound what traffic without a session can write
+
+```yaml
+schema: 1
+id: US-10
+actor: service developer
+goal: bound what traffic without a session can write
+why: so that a flood of requests fills neither the database nor the log
+status: built
+accept:
+  - gwt: Given a window, when a key is counted, then the count is per key and starts again after the window.
+    test: hits_are_counted_per_key_and_start_again_when_the_window_ends
+  - gwt: Given a full window, when another call arrives, then it is refused with the time left.
+    test: a_full_window_refuses_with_the_time_left_and_refusals_do_not_extend_it
 proof:
   cmd: cargo test --all-features
 ```
