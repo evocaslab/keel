@@ -45,6 +45,68 @@ fn the_system_clock_moves_with_real_time() {
     assert!(now >= before && now - before < Span::seconds(5));
 }
 
+// fixed windows
+
+mod window_practices {
+    use std::sync::Arc;
+
+    use keel::clock::FixedClock;
+    use keel::window::FixedWindows;
+    use time::{Duration, OffsetDateTime};
+
+    fn windows(length: Duration) -> (FixedClock, FixedWindows<&'static str>) {
+        let clock = FixedClock::new(OffsetDateTime::UNIX_EPOCH);
+        let windows = FixedWindows::new(length, Arc::new(clock.clone()));
+        (clock, windows)
+    }
+
+    #[test]
+    fn hits_are_counted_per_key_and_start_again_when_the_window_ends() {
+        let (clock, windows) = windows(Duration::minutes(1));
+        assert_eq!(windows.hit("a"), 1);
+        clock.advance(Duration::seconds(59));
+        assert_eq!(windows.hit("a"), 2);
+        assert_eq!(windows.hit("b"), 1);
+        // A minute after the first hit of `a`, not after its last.
+        clock.advance(Duration::seconds(1));
+        assert_eq!(windows.hit("a"), 1);
+        assert_eq!(windows.hit("b"), 2);
+    }
+
+    #[test]
+    fn a_full_window_refuses_with_the_time_left_and_refusals_do_not_extend_it() {
+        let (clock, windows) = windows(Duration::minutes(1));
+        assert_eq!(windows.within("a", 2), Ok(()));
+        assert_eq!(windows.within("a", 2), Ok(()));
+        clock.advance(Duration::seconds(20));
+        assert_eq!(windows.within("a", 2), Err(Duration::seconds(40)));
+        assert_eq!(windows.within("b", 2), Ok(()));
+        clock.advance(Duration::seconds(40));
+        assert_eq!(windows.within("a", 2), Ok(()));
+    }
+
+    #[test]
+    fn a_limit_of_zero_refuses_everything() {
+        let (_clock, windows) = windows(Duration::minutes(1));
+        assert_eq!(windows.within("a", 0), Err(Duration::minutes(1)));
+    }
+
+    #[test]
+    fn the_longest_window_and_a_clock_set_back_never_panic() {
+        let (clock, windows) = windows(Duration::MAX);
+        assert_eq!(windows.within("a", 1), Ok(()));
+        clock.advance(Duration::seconds(-60));
+        assert_eq!(windows.within("a", 1), Err(Duration::MAX));
+    }
+
+    #[test]
+    fn debug_output_never_shows_a_key() {
+        let (_clock, windows) = windows(Duration::minutes(1));
+        windows.hit("private-key");
+        assert!(!format!("{windows:?}").contains("private-key"));
+    }
+}
+
 // error body
 
 #[tokio::test]

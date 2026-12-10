@@ -1,8 +1,8 @@
 # keel
 
 The small mechanisms every Rust web service needs to run well: an injectable clock, graceful shutdown, secrets in
-config, atomic file writes, tracing setup, JSON errors, health routes, CSRF and security-header guards, and an HTTP
-client with required timeouts. No framework, storage or schema of its own. Part of
+config, atomic file writes, tracing setup, JSON errors, health routes, CSRF and security-header guards, an HTTP
+client with required timeouts, and fixed-window counters. No framework, storage or schema of its own. Part of
 [evocaslab](https://github.com/evocaslab); rules for its shared libraries: HQ
 [shared-libraries](https://github.com/evocaslab/hq/blob/main/practices/shared-libraries.md).
 
@@ -18,7 +18,7 @@ keel = { git = "https://github.com/evocaslab/keel", tag = "v0.5.1", features = [
 From the first release after v0.5.1 the package is named `evocaslab-keel` (the import stays `keel`): add
 `package = "evocaslab-keel"` to that line when you move to the new tag.
 
-Features: `shutdown` (tokio), `telemetry` (tracing), `axum` (error, health, guard), `client` (reqwest with rustls). `config` and `fs` need none.
+Features: `shutdown` (tokio), `telemetry` (tracing), `axum` (error, health, guard), `client` (reqwest with rustls). `config`, `fs` and `window` need none.
 
 ## Use
 
@@ -36,6 +36,7 @@ What every web service needs to run well, no framework, storage or schema of the
 | `fs` | always | `atomic_write(path, bytes, Mode)`: temp file in the same folder (mode at creation), fsync, rename, folder fsync; temp removed on error; a symlink at the target is replaced, not followed |
 | `http` | `client` | `client(&ClientConfig::new(connect, total))` with required timeouts, `keel/<version>` user agent, optional `no_proxy`; returns `Result`; `strip_url(error)` for logs |
 | `guard` | `axum` | `AllowedHosts` + `allowed_hosts` (`Host` allow-list, empty = any, case-insensitive, port compared unless `ignore_port`, 421 `host_not_allowed`), `CsrfGuard` + `csrf` (unsafe methods: Origin host = Host, `Sec-Fetch-Site`, optional required header, `allow_origins` for extra accepted origins behind a Host-rewriting proxy; 403 `csrf_rejected`), `SecurityHeaders` + `security_headers` (nosniff, frame DENY, referrer policy, CSP, optional HSTS; set only if absent) |
+| `window` | always | `FixedWindows::new(length, clock)`: `hit(key)` returns the count in the key's window (write the first N, say once that the rest are dropped), `within(key, limit)` refuses a full window with the time left; in memory, keys from a bounded set; not a client throttle |
 
 ```rust,ignore
 // guards: Router::new().layer(from_fn_with_state(SecurityHeaders::new(), guard::security_headers))
@@ -73,6 +74,8 @@ not a domain: it knows no business concept, and the same word can mean more in a
 | `HttpUrl` | an absolute http(s) URL without credentials, query or fragment | a configured base URL of one external system |
 | host (`AllowedHosts`) | a `Host` header value compared as text | which public names the deployment answers to |
 | request id | 1 to 64 characters of `A-Z a-z 0-9 . _ -`, safe to log | the id a caller threads through its own logs and calls |
+| key (`FixedWindows`) | any hashable value that is counted apart from others | what is being bounded: one kind of event, one record, everything at once |
+| window, limit | a stretch of time from a key's first call, and a count in it | how long and how many, chosen per use |
 
 The library owns the format and the safe default; the caller owns the meaning and the values. Nothing here is split:
 this is one crate with feature flags, and a word that needs caller meaning stays a parameter.

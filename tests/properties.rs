@@ -3,11 +3,15 @@
 //! failure reproduces.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
+use keel::clock::{Clock, FixedClock};
 use keel::config::{Secret, env_or_file, first_set, validated_url};
 use keel::guard::AllowedHosts;
 use keel::telemetry::{REQUEST_ID_MAX, request_id};
+use keel::window::FixedWindows;
 use proptest::prelude::*;
+use time::{Duration, OffsetDateTime};
 
 /// Characters that stress the URL and host parsers: delimiters, whitespace, controls, case, non-ASCII.
 const NASTY: &str = "aBz09:/@?#.-_ \t\n\0é日[]htps";
@@ -33,6 +37,42 @@ fn lookup(map: HashMap<String, String>) -> impl Fn(&str) -> Option<String> {
 }
 
 proptest! {
+    /// Against a model without any sweeping: one window per key, starting with its first call.
+    #[test]
+    fn fixed_windows_count_like_one_window_per_key(
+        limit in 0_usize..4,
+        calls in proptest::collection::vec((0_u8..4, 0_i64..25), 1..60),
+    ) {
+        let length = Duration::seconds(60);
+        let clock = FixedClock::new(OffsetDateTime::UNIX_EPOCH);
+        let counted = FixedWindows::new(length, Arc::new(clock.clone()));
+        let limited = FixedWindows::new(length, Arc::new(clock.clone()));
+        let mut hits: HashMap<u8, (OffsetDateTime, usize)> = HashMap::new();
+        let mut allowed: HashMap<u8, (OffsetDateTime, usize)> = HashMap::new();
+        for (key, pause) in calls {
+            clock.advance(Duration::seconds(pause));
+            let now = clock.now();
+            let hit = hits.entry(key).or_insert((now, 0));
+            if now - hit.0 >= length {
+                *hit = (now, 0);
+            }
+            hit.1 += 1;
+            prop_assert_eq!(counted.hit(key), hit.1);
+
+            let slot = allowed.entry(key).or_insert((now, 0));
+            if now - slot.0 >= length {
+                *slot = (now, 0);
+            }
+            let expected = if slot.1 < limit {
+                slot.1 += 1;
+                Ok(())
+            } else {
+                Err(slot.0 + length - now)
+            };
+            prop_assert_eq!(limited.within(key, limit), expected);
+        }
+    }
+
     #[test]
     fn validated_url_never_panics_and_an_accepted_url_is_clean_and_stable(
         scheme in proptest::sample::select(vec!["https://", "http://", "HTTP://", "ftp://", ""]),

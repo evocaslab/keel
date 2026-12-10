@@ -54,7 +54,7 @@ fn the_environment_is_read_only_in_telemetry_init() {
 
 #[test]
 fn always_on_modules_use_no_optional_dependency() {
-    for name in ["clock.rs", "config.rs", "fs.rs"] {
+    for name in ["clock.rs", "config.rs", "fs.rs", "window.rs"] {
         for line in code_lines(name) {
             for dep in ["axum", "tokio", "tracing", "reqwest", "serde"] {
                 assert!(!line.contains(dep), "src/{name} uses `{dep}`: {line}");
