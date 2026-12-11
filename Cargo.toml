@@ -2,7 +2,7 @@
 # Package name with the umbrella prefix, import name `keel` (HQ practices/naming-and-rebrand.md rules 2-4):
 # consumers write `keel = { git = "...", tag = "...", package = "evocaslab-keel" }` and keep `use keel::...`.
 name = "evocaslab-keel"
-version = "0.5.1"
+version = "0.6.0"
 edition = "2024"
 # MSRV = the pinned toolchain's minor (rust-toolchain.toml; HQ practices/rust-service.md): a private, tag-delivered
 # library whose consumers build on the same toolchain. Raising it is a breaking change, note it in CHANGELOG.md.

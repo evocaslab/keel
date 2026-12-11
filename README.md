@@ -12,11 +12,11 @@ A git dependency pinned to a tag, never a branch (`Cargo.lock` records the commi
 
 ```toml
 [dependencies]
-keel = { git = "https://github.com/evocaslab/keel", tag = "v0.5.1", features = ["shutdown", "telemetry", "axum", "client"] }
+keel = { git = "https://github.com/evocaslab/keel", tag = "v0.6.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
 ```
 
-From the first release after v0.5.1 the package is named `evocaslab-keel` (the import stays `keel`): add
-`package = "evocaslab-keel"` to that line when you move to the new tag.
+From v0.6.0 the package is named `evocaslab-keel` (the import stays `keel`), so the line carries
+`package = "evocaslab-keel"`; up to v0.5.1 it is named `keel`.
 
 Features: `shutdown` (tokio), `telemetry` (tracing), `axum` (error, health, guard), `client` (reqwest with rustls). `config`, `fs` and `window` need none.
 
