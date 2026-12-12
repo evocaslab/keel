@@ -32,7 +32,7 @@ dev = [
     #
     # [linting]-[BEGIN]
     # Pre-commit runner
-    "prek>=0.5.11",
+    "prek>=0.6.0",
     # Main linter/formatter
     "ruff>=0.17.6",
     # [linting]-[END]
@@ -48,7 +48,7 @@ dev = [
     # Code complexity checker
     "radon>=6.0.1",
     # [extra_code_quality]-[END]
-    "typer>=0.29.2",
+    "typer>=0.29.3",
 ]
 
 [tool.pytest.ini_options]
