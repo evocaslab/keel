@@ -60,15 +60,18 @@ class Hook(NamedTuple):
 
 
 def _mapping(value: object) -> dict[str, object]:
+    # isinstance cannot narrow YAML's untyped keys and values.
     return cast("dict[str, object]", value) if isinstance(value, dict) else {}
 
 
 def _items(value: object) -> list[object]:
+    # isinstance cannot narrow YAML's untyped items.
     return cast("list[object]", value) if isinstance(value, list) else []
 
 
 def _load(path: Path) -> dict[str, object]:
     try:
+        # safe_load is typed Any; object forces the narrowing below.
         return _mapping(cast("object", yaml.safe_load(path.read_text(encoding="utf-8"))))
     except OSError, UnicodeDecodeError, yaml.YAMLError:
         return {}
