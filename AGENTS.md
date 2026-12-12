@@ -206,3 +206,11 @@ from the text above, this section wins.
   "Words inside the library and in callers" is updated with any new public term. Do not split the crate.
 - Run the gate as a background job with `just q-gate-bg` and read it with `just q-gate-result`, never a hand-rolled
   `just q-check > log; tail` chain ([HQ prepared-commands](https://github.com/evocaslab/hq/blob/main/practices/prepared-commands.md)).
+
+## Tasks live in HQ
+
+This repo keeps no `docs/backlog/B-*.md` files: its tasks live in HQ's backlog (`backlog_repo.source = hub`,
+exported at `e962f2f7bf4481841cc5220244e446bb4d999b5a`). Pick, claim, note, file and close them with the `hq` MCP (`backlog_next`,
+`backlog_file`, `backlog_done`) or `hq backlog`; the `no-backlog-files` hook refuses an item file. The old
+text of an item: `git show e962f2f7bf4481841cc5220244e446bb4d999b5a:docs/backlog/<id>.md`. Practice:
+[tasks-in-hq](https://github.com/evocaslab/hq/blob/main/practices/tasks-in-hq.md).
