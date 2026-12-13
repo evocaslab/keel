@@ -194,5 +194,5 @@ repos:
       name: no backlog item files
       entry: tierline backlog-files
       language: python
-      additional_dependencies: ["evocaslab-tierline==0.2.0"]
+      additional_dependencies: ["evocaslab-tierline==0.2.1"]
       files: ^docs/backlog/B-[^/]*\.md$
