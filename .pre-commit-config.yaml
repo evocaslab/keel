@@ -104,17 +104,19 @@ repos:
     -   id: needs-lint
         # needs.yaml: schema, pins, one-line reasons (HQ practices/needs-by-context.md).
         name: needs.yaml lint
-        entry: uv run --script scripts/needs.py lint
-        language: system
+        entry: needs lint
+        language: python
+        additional_dependencies: ["evocaslab-needs==0.1.2"]
         files:
-          ^(needs\.yaml|scripts/needs\.py|rust-toolchain\.toml|\.python-version|pyproject\.toml)$
+          ^(needs\.yaml|rust-toolchain\.toml|\.python-version|pyproject\.toml)$
         pass_filenames: false
     -   id: needs-render
         # The README Needs table is generated from needs.yaml.
         name: needs.yaml render is current
-        entry: uv run --script scripts/needs.py render --check
-        language: system
-        files: ^(needs\.yaml|README\.md|scripts/needs\.py)$
+        entry: needs render --check
+        language: python
+        additional_dependencies: ["evocaslab-needs==0.1.2"]
+        files: ^(needs\.yaml|README\.md)$
         pass_filenames: false
     -   id: backlog
         # Backlog files: frontmatter, known status, id = file name, a title.
