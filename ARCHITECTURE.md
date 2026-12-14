@@ -1,8 +1,9 @@
 # Architecture
 
-Reviewed against the code on 2026-12-10.
+Reviewed against the code on 2026-12-14.
 
-keel is a Rust library (a crate, `publish = false`, delivered as a git tag) with the basics every evocaslab web
+keel is a Rust library (a crate, delivered as a git tag and, once the release workflow's publish job is switched on,
+as `evocaslab-keel` on crates.io) with the basics every evocaslab web
 service needs: a testable clock, config loading, atomic file writes, graceful shutdown, tracing setup, the JSON error
 body, health responses, CSRF and security-header guards for axum, an HTTP client with required timeouts, and
 fixed-window counters. It has no

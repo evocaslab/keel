@@ -18,8 +18,9 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
 
 ## Steps
 
-1. Add the dependency pinned to a release tag, never a branch, with only the features you need:
-   `keel = { git = "https://github.com/evocaslab/keel", tag = "vX.Y.Z", package = "evocaslab-keel", features = ["axum"] }`
+1. Add the dependency as the README "Install" section shows, with only the features you need: a crates.io version
+   (from 0.6.1), `keel = { version = "X.Y.Z", package = "evocaslab-keel", features = ["axum"] }`, or a git release tag,
+   never a branch: `keel = { git = "https://github.com/evocaslab/keel", tag = "vX.Y.Z", package = "evocaslab-keel" }`
    (the package is `evocaslab-keel` after v0.5.1, the import stays `keel`).
    Features: `shutdown` (tokio), `telemetry` (tracing), `axum` (error, health, guard), `client` (reqwest);
    `clock`, `config`, `fs` and `window` need none.

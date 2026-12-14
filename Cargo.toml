@@ -2,17 +2,17 @@
 # Package name with the umbrella prefix, import name `keel` (HQ practices/naming-and-rebrand.md rules 2-4):
 # consumers write `keel = { git = "...", tag = "...", package = "evocaslab-keel" }` and keep `use keel::...`.
 name = "evocaslab-keel"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
-# MSRV = the pinned toolchain's minor (rust-toolchain.toml; HQ practices/rust-service.md): a private, tag-delivered
-# library whose consumers build on the same toolchain. Raising it is a breaking change, note it in CHANGELOG.md.
+# MSRV = the pinned toolchain's minor (rust-toolchain.toml; HQ practices/rust-service.md): consumers build on the
+# same toolchain. Raising it is a breaking change, note it in CHANGELOG.md.
 rust-version = "1.100"
 description = "evocaslab keel: the service basics: clock, shutdown, tracing init, error body, health"
 repository = "https://github.com/evocaslab/keel"
 license = "MIT OR Apache-2.0"
 readme = "README.md"
-# Private library: `cargo publish` is refused; delivery is a git tag (HQ practices/shared-libraries.md).
-publish = false
+# The crate on the registry carries the library and its texts, not the repo tooling.
+include = ["/src", "/README.md", "/CHANGELOG.md", "/SECURITY.md", "/LICENSE*"]
 
 [lib]
 name = "keel"

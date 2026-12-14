@@ -6,6 +6,17 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-14
+
+No code change.
+
+### Changed
+
+- The crate can be published to crates.io as `evocaslab-keel` (the import stays `keel`): the release workflow has a
+  `publish` job that stays off until the repo variable `PUBLISH_CRATES` is `true`. The package holds the sources, the
+  README, the changelog, the security policy and the licenses only.
+- `Cargo.lock`: yanked `serde` 1.0.229 and `pin-project-lite` 0.2.17 replaced.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added

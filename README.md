@@ -8,11 +8,18 @@ client with required timeouts, and fixed-window counters. No framework, storage 
 
 ## Install
 
-A git dependency pinned to a tag, never a branch (`Cargo.lock` records the commit):
+From [crates.io](https://crates.io/crates/evocaslab-keel), for versions published there (the first is 0.6.1):
 
 ```toml
 [dependencies]
-keel = { git = "https://github.com/evocaslab/keel", tag = "v0.6.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
+keel = { version = "0.6.1", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
+```
+
+Or a git dependency pinned to a tag, never a branch (`Cargo.lock` records the commit):
+
+```toml
+[dependencies]
+keel = { git = "https://github.com/evocaslab/keel", tag = "v0.6.1", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
 ```
 
 From v0.6.0 the package is named `evocaslab-keel` (the import stays `keel`), so the line carries
@@ -82,7 +89,7 @@ this is one crate with feature flags, and a word that needs caller meaning stays
 
 ## Upgrading
 
-1. Change `tag = "vX.Y.Z"` in the consumer's `Cargo.toml`, run `cargo update -p evocaslab-keel` (`-p keel` for
+1. Change `version` (crates.io) or `tag = "vX.Y.Z"` (git) in the consumer's `Cargo.toml`, run `cargo update -p evocaslab-keel` (`-p keel` for
    v0.5.1 and older).
 2. Read [CHANGELOG.md](CHANGELOG.md) between the two tags, the __Migration__ lines first.
 3. Run the consumer's gate and its compatibility test; if red, stay on the old tag and file an item.
@@ -100,7 +107,10 @@ just release 0.3.0        # on a clean main with a green gate: tag v0.3.0 (add `
 ```
 
 CI: `.github/workflows/check.yml` runs `just q-check` on every push to `main` and every pull request;
-`.github/workflows/release.yml` creates the GitHub release for a `v*` tag.
+`.github/workflows/release.yml` creates the GitHub release for a `v*` tag and, while the repo variable
+`PUBLISH_CRATES` is `true`, publishes the crate to crates.io from the environment `crates-io` (the secret
+`CARGO_REGISTRY_TOKEN` while it exists, trusted publishing otherwise). For an existing tag:
+`gh workflow run release.yml --ref vX.Y.Z`.
 
 The public API is the exported items, the cargo features and the config keys. `just q-semver` checks it against the
 last tag with `cargo-semver-checks`; `just release` runs it too. Tags are never moved or deleted.
