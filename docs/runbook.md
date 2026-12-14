@@ -2,7 +2,7 @@
 
 Stub: a repo that runs a service fills in the placeholders (`<…>`) and deletes this line; a repo that does not run
 anything deletes the file. Plain, copy-paste-ready commands. Reasoning:
-[HQ observability-and-incidents](https://github.com/evocaslab/hq/blob/main/practices/observability-and-incidents.md).
+The org's `observability-and-incidents` practice.
 Update it in the same branch as any change that alters a failure mode.
 
 ## Run
@@ -21,7 +21,7 @@ Update it in the same branch as any change that alters a failure mode.
 - What is irreplaceable, what is rebuildable, and where each lives: `<inventory>`.
 - RPO / RTO: `<lose at most …; back within …>`.
 - Back up: `<command or timer>`; restore: `<commands>`; last restore drill: `<date>`.
-  See [HQ backup-and-restore](https://github.com/evocaslab/hq/blob/main/practices/backup-and-restore.md).
+  See the org's `backup-and-restore` practice.
 
 ## Known failures
 

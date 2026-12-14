@@ -10,7 +10,7 @@ Folded from the per-branch files (chore changelog-fold).
 
 - Questions for the maintainer are GitHub issues with the label `maintainer-question`, not `docs/QUESTIONS.md`
   (removed): `scripts/docs/questions.sh` (copied from HQ), `just docs-questions` and `just docs-questions-ask`.
-  Reasoning: [HQ maintainer-questions](https://github.com/evocaslab/hq/blob/main/practices/maintainer-questions.md).
+  Reasoning: the org's `maintainer-questions` practice.
 
 ## Tests
 
@@ -38,7 +38,7 @@ Branch `feat/practices-sync`.
 ## Changed
 
 - AGENTS.md "Git flow": `git worktree add -b <branch> …`; `--branch` is not a `git worktree add` option and fails.
-  Same fix as in HQ's [git-worktrees-and-autoland](https://github.com/evocaslab/hq/blob/main/practices/git-worktrees-and-autoland.md).
+  Same fix as in the org's `git-worktrees-and-autoland` practice.
 
 ## Tests
 
@@ -82,7 +82,7 @@ Copied from HQ (`scripts/docs/questions.sh`), HQ backlog item B-261024-share-que
 - `scripts/docs/questions.sh wait [minutes]`: polls every 60 s until an open question of this repo gets a new
   comment (exit 0, prints the answer) or the time is up (default 30 min, exit 1). Run it in the background when
   nothing else is pickable; rule in
-  [HQ maintainer-questions](https://github.com/evocaslab/hq/blob/main/practices/maintainer-questions.md#waiting).
+  the org's `maintainer-questions` practice.
 - `questions.sh ask` appends `Asked from: tmux session <name> on <host>` to the issue body, for a later notifier.
 - AGENTS.md names `wait` next to the other `docs-` commands.
 

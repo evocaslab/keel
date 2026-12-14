@@ -27,7 +27,7 @@ No code change.
 
 ### Changed
 
-- The package is named `evocaslab-keel` (umbrella prefix, HQ practices/naming-and-rebrand.md); the library keeps the
+- The package is named `evocaslab-keel` (umbrella prefix, the org's `naming-and-rebrand` practice); the library keeps the
   import name `keel` (`[lib] name`). No code change. __Migration__: add `package = "evocaslab-keel"` to the `keel`
   dependency line with the new tag (`use keel::...` stays) and run `cargo update -p evocaslab-keel`.
 - CI: the check job uses the self-hosted runner of the `RUNNER` variable only while the repo is private; a public repo
@@ -100,7 +100,7 @@ No code change.
 
 __Migration__: none required (additive). Consumers replace local copies:
 
-- teleporto: `config.rs` `Secret` and `secret()` -> `config::Secret` / `env_or_file`; its `read` fallback closure ->
+- One app: `config.rs` `Secret` and `secret()` -> `config::Secret` / `env_or_file`; its `read` fallback closure ->
   `first_set` (warn when the name used is not the first); public-URL check -> `validated_url`; `router.rs` and
   `valhalla.rs` `Client::builder()...unwrap_or_default()` -> `http::client` (the build error is now propagated);
   `auth/http.rs` `check_host` -> `guard::allowed_hosts`.
@@ -109,7 +109,7 @@ __Migration__: none required (additive). Consumers replace local copies:
   it, keep that call local if the first-writer-wins behaviour matters); its HTTP clients -> `http::client`; its
   `allowed_hosts` -> `guard::allowed_hosts` (`with_status(BAD_REQUEST)` keeps its 400). A derived `Debug` there
   printed a TOTP key; wrapping it in `config::Secret` fixes the leak.
-- optiomni: `main.rs` `DatabaseArgs` derives `Debug` over the database URL; wrap the URL in `Secret` (or implement
+- A third app: `main.rs` `DatabaseArgs` derives `Debug` over the database URL; wrap the URL in `Secret` (or implement
   `Debug` by hand).
 
 ## [0.2.0] - 2026-11-02
@@ -121,9 +121,9 @@ __Migration__: none required (additive). Consumers replace local copies:
   `SecurityHeaders` and the `security_headers` middleware (`X-Content-Type-Options`, `X-Frame-Options`,
   `Referrer-Policy`, `Content-Security-Policy`, optional HSTS; each set only if absent).
 
-__Migration__: none required (additive). teleporto gains the guard (it has SameSite cookies only); HQ and optiomni
+__Migration__: none required (additive). the first app gains the guard (it has SameSite cookies only); HQ and the third app
 may replace their own `require_csrf_header` / `csrf_guard` and another app its `security_headers` with these, HQ and
-teleporto add the security headers.
+the first app add the security headers.
 
 ## [0.1.0] - 2026-11-02
 
