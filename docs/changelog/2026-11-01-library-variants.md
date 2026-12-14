@@ -1,6 +1,6 @@
 # Library variants (rust-crate, vue-package)
 
-HQ backlog item B-261101-library-repo-template; rules in HQ practices/shared-libraries.md.
+A tracker item on library variants; rules in the org's `shared-libraries` practice.
 
 ## Added
 

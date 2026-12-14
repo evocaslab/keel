@@ -9,7 +9,7 @@ reopen_when: keel is published to crates.io under another name, or the umbrella 
 
 ## Context
 
-keel goes public. The org naming rule (HQ practices/naming-and-rebrand.md, rules 2-4) gives every package the umbrella
+keel goes public. The org naming rule (the `naming-and-rebrand` practice, rules 2-4) gives every package the umbrella
 prefix `evocaslab-`, because crates.io has no namespaces and the short name `keel` is taken there. Consumers pin keel
 by git tag today, and their code reads `use keel::...`.
 
@@ -45,5 +45,5 @@ The `names` and `package-names` checks of HQ `just repos-public-ready` read `Car
 
 ## Sources
 
-- HQ [naming-and-rebrand](https://github.com/evocaslab/hq/blob/main/practices/naming-and-rebrand.md), rules 2-4.
+- The org's `naming-and-rebrand` practice, rules 2-4.
 - Cargo reference, "Renaming dependencies in Cargo.toml" and "The `[lib]` section", <https://doc.rust-lang.org/cargo/reference/>.

@@ -11,7 +11,7 @@ process of its own: a service links it, and the "Words inside the library and in
 keel never knows (domain words).
 
 Colours repeat what the shapes already say (person: stadium, service: box, store: cylinder, trigger: hexagon, external:
-dashed outline), see the [palette](https://github.com/evocaslab/hq/blob/main/practices/architecture-diagrams.md#colour).
+dashed outline), see the palette in the org's `architecture-diagrams` practice.
 
 ## Context
 

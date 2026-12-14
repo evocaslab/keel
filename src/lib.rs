@@ -13,7 +13,7 @@
 //! | [`http`] | `client` | a `reqwest` client with required timeouts, `strip_url` |
 //! | [`window`] | always | `FixedWindows`, counts per key in fixed time windows |
 //!
-//! Each practice of HQ `web-api` and `observability-and-incidents` is a test in `tests/practices.rs`.
+//! Each practice of the org's `web-api` and `observability-and-incidents` pages is a test in `tests/practices.rs`.
 #![deny(missing_docs)]
 
 pub mod clock;
