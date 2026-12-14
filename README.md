@@ -3,8 +3,7 @@
 The small mechanisms every Rust web service needs to run well: an injectable clock, graceful shutdown, secrets in
 config, atomic file writes, tracing setup, JSON errors, health routes, CSRF and security-header guards, an HTTP
 client with required timeouts, and fixed-window counters. No framework, storage or schema of its own. Part of
-[evocaslab](https://github.com/evocaslab); rules for its shared libraries: HQ
-[shared-libraries](https://github.com/evocaslab/hq/blob/main/practices/shared-libraries.md).
+[evocaslab](https://github.com/evocaslab).
 
 ## Install
 
@@ -29,8 +28,7 @@ Features: `shutdown` (tokio), `telemetry` (tracing), `axum` (error, health, guar
 
 ## Use
 
-What every web service needs to run well, no framework, storage or schema of the consumer. Each practice of HQ
-[web-api](https://github.com/evocaslab/hq/blob/main/practices/web-api.md) is asserted by a test in `tests/practices.rs`.
+Each web API behaviour the library promises is asserted by a test in `tests/practices.rs`.
 
 | Module | Feature | What |
 | --- | --- | --- |
@@ -70,7 +68,7 @@ no scripts and fetches nothing. Copy the `skills/keel` folder into your agent's 
 
 ## Words inside the library and in callers
 
-keel is a shared kernel of small mechanisms ([HQ service-boundaries](https://github.com/evocaslab/hq/blob/main/practices/service-boundaries.md)),
+keel is a shared kernel of small mechanisms,
 not a domain: it knows no business concept, and the same word can mean more in a caller.
 
 | Word | In keel | In a caller |
@@ -102,7 +100,6 @@ A fix needed in the library is a branch here and a new patch release, never a `[
 just setup-all   # tools, hooks (needs rustup; cargo-deny, cargo-semver-checks via `cargo install --locked`)
 just q-fast      # edit loop
 just q-check     # full gate: fmt, clippy -D warnings, doc, tests, cargo-deny, script checks
-just q-bulwark   # bulwark static scan (needs `bulwark` on PATH and BULWARK_RULES)
 just release 0.3.0        # on a clean main with a green gate: tag v0.3.0 (add `push` to push it)
 ```
 

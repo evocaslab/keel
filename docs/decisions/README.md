@@ -3,7 +3,7 @@
 Decisions that are costly to reverse or easy to forget the reason for. One file per decision:
 `D-YYMMDD-<slug>.md` with front matter (`id`, `status`: proposed, accepted, superseded by `<id>`; `date`,
 `reopen_when`), then `Context`, `Drivers`, `Considered options`, `Decision`, `Consequences`, `Confirmation` and
-`Sources` (HQ [decision-records](https://github.com/evocaslab/hq/blob/main/practices/decision-records.md)).
+`Sources`.
 
 A decision is never edited away: a later one supersedes it and says so.
 
