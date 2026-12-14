@@ -1,0 +1,36 @@
+# The development-flow rules (the `dev-flow` prek hook) as their own check, on every push to `main` and pull
+# request. No path filter, so it can be required. No secrets; actions are pinned by full commit SHA.
+name: dev-flow
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: dev-flow-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  dev-flow:
+    name: dev-flow
+    # A fork's pull request never reaches our own runner.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ (github.event.repository.private && vars.RUNNER) && fromJSON(vars.RUNNER) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+      # `check` reads the justfile with `just`.
+      - run: uv tool install rust-just==1.59.0
+      - name: dev-flow rules
+        run: uvx prek run dev-flow --all-files
