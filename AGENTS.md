@@ -68,7 +68,7 @@ This file holds only what is specific to this repo; it wins where the two differ
   [practices/agent-instructions.md](https://github.com/evocaslab/hq/blob/main/practices/agent-instructions.md).
 - Dev flow: this repo is a library (tiers T0 to T2 at landing, release gate by `just release`, no environments); the
   path as an Atlas model is `docs/architecture/dev-flow/` ([HQ dev-flow](https://github.com/evocaslab/hq/blob/main/practices/dev-flow.md)).
-- T0 commit: the prek commit hooks. T1 push: `just q-gate-bg`, advisory. T2 landing: `just q-check` on the branch
+- T0 commit: the `prek` commit hooks. T1 push: `just q-gate-bg`, advisory. T2 landing: `just q-check` on the branch
   merged with `origin/main`, run by the maintainer's ship command, which updates main. T3 after merge: `check.yml` on
   `main`. T4 nightly: `nightly.yml` (`just q-check` and `just q-secrets` on `main`). A red T3 or T4 blocks a deploy and
   a release tag, never a landing.
