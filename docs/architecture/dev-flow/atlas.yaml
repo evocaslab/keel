@@ -1,4 +1,5 @@
 # keel's path from commit to a release tag as an Atlas model (the org's dev-flow practice). Hand-written.
+# Every CI job runs on a GitHub-hosted runner: keel is public, so no pull request runs on a self-hosted one.
 format: atlas/0
 workspace: dev-flow
 title: "keel dev flow: tiers and checks"
