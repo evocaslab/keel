@@ -18,7 +18,7 @@ jobs:
     name: dev-flow
     # A fork's pull request never reaches our own runner.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ (github.event.repository.private && vars.RUNNER) && fromJSON(vars.RUNNER) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
