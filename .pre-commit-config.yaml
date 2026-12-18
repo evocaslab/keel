@@ -194,7 +194,7 @@ repos:
       name: no backlog item files
       entry: tierline backlog-files
       language: python
-      additional_dependencies: ["evocaslab-tierline==0.3.2"]
+      additional_dependencies: ["evocaslab-tierline==0.3.3"]
       files: ^docs/backlog/B-[^/]*\.md$
 
 -   repo: local
@@ -204,6 +204,6 @@ repos:
         name: dev-flow
         entry: tierline check
         language: python
-        additional_dependencies: ["evocaslab-tierline==0.3.2"]
+        additional_dependencies: ["evocaslab-tierline==0.3.3"]
         pass_filenames: false
         always_run: true

@@ -1,4 +1,4 @@
 # This repo's development flow (HQ practices/dev-flow.md, "dev-flow.toml"). The tiers are in AGENTS.md.
 
 kind = "library"
-tool = "0.3.2" # the checker (`tierline check`), the same pin as the `dev-flow` hook
+tool = "0.3.3" # the checker (`tierline check`), the same pin as the `dev-flow` hook
