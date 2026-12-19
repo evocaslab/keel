@@ -1,5 +1,5 @@
 # On a version tag (cut by `just release <version>`): check that the tag equals the Cargo.toml version and is on main,
-# create a GitHub release with generated notes and, only when the repo variable PUBLISH_CRATES is `true`, publish the
+# create a GitHub release with the CHANGELOG.md section and, only when the repo variable PUBLISH_CRATES is `true`, publish the
 # crate to crates.io from the environment `crates-io`. Without the variable the publish job is skipped.
 # Run it again for an existing tag: `gh workflow run release.yml --ref vX.Y.Z`. No cache here, so a poisoned cache
 # cannot reach a release.
@@ -38,13 +38,58 @@ jobs:
             exit 1
           fi
           git merge-base --is-ancestor "${GITHUB_SHA}" origin/main
-      - name: Create the release if it does not exist
+      - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes --verify-tag
+          notes_file="${RUNNER_TEMP}/release-notes.md"
+          version="${TAG#v}"
+          awk -v ver="$version" '
+            /^## / {
+              if (in_section) { exit }
+              rest = substr($0, 4)
+              n = length(ver)
+              if (substr(rest, 1, n + 2) == "[" ver "]" && (length(rest) == n + 2 || substr(rest, n + 3, 1) ~ /[ \t]/)) {
+                in_section = 1
+                next
+              }
+              if (substr(rest, 1, n) == ver && (length(rest) == n || substr(rest, n + 1, 1) ~ /[ \t]/)) {
+                in_section = 1
+                next
+              }
+            }
+            in_section && /^\[[^\]]+\]:[ \t]+https?:\/\// { exit }
+            in_section {
+              if ($0 ~ /[^ \t]/) {
+                if (started) {
+                  for (i = 0; i < blanks; i++) print ""
+                }
+                print $0
+                started = 1
+                blanks = 0
+              } else if (started) {
+                blanks++
+              }
+            }
+          ' CHANGELOG.md > "$notes_file"
+
+          if ! grep -q '[^[:space:]]' "$notes_file"; then
+            echo "CHANGELOG.md has no section for ${version}" >&2
+            exit 1
+          fi
+
+          prev_tag="$(git describe --tags --abbrev=0 --match 'v*' "${TAG}^" 2>/dev/null || true)"
+          if [ -n "$prev_tag" ]; then
+            printf '\nFull Changelog: https://github.com/%s/compare/%s...%s\n' \
+              "$GITHUB_REPOSITORY" "$prev_tag" "$TAG" >> "$notes_file"
+          fi
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$notes_file"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file "$notes_file" --verify-tag
+          fi
 
   publish:
     needs: release

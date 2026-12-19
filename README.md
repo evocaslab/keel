@@ -5,6 +5,17 @@ config, atomic file writes, tracing setup, JSON errors, health routes, CSRF and 
 client with required timeouts, and fixed-window counters. No framework, storage or schema of its own. Part of
 [evocaslab](https://github.com/evocaslab).
 
+## In plain words
+
+Every web service needs the same basic plumbing—like reading passwords safely from config, answering "are you alive?"
+health checks, shutting down cleanly, and returning clear error messages—but copying that setup between projects is
+slow and error-prone. `keel` gives Rust teams those shared backend building blocks in one tested library, including
+helpers for configuration, health routes, error responses, Axum web guards, and HTTP clients. Instead of a full
+framework, you turn on only the pieces your service needs and plug them into your own app. For example, if a check
+fails, `keel`'s readiness route reports which dependency is down without leaking internal error text, and its `Secret`
+wrapper hides sensitive values if they are ever printed to logs. It is built for Rust developers and teams running
+backend web services who want the same safe foundation from day one.
+
 ## Install
 
 From [crates.io](https://crates.io/crates/evocaslab-keel), for versions published there (the first is 0.6.1):
