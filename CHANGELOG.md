@@ -6,6 +6,15 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+### Added
+
+- `telemetry::request_id_from(x_request_id, traceparent)`: accepts a valid `X-Request-Id`, else the trace-id of a
+  valid version-00 W3C `traceparent` header (32 lower-case hex digits, non-zero trace-id and parent-id), else a
+  fresh random id. (B-261126-keel-request-id-trace-context)
+- `error::ErrorBody::request_id` (`Option<String>`, omitted when `None`) and `ApiError::with_request_id` (ignores
+  empty strings). Additive on the wire for existing JSON clients; __Migration__: callers constructing `ErrorBody`
+  directly add `request_id: None`. (B-261126-keel-request-id-trace-context)
+
 ## [0.6.1] - 2026-12-14
 
 No code change.

@@ -82,10 +82,54 @@ pub fn request_id(header: Option<&str>) -> String {
     }
 }
 
+/// A request id from request headers: a valid `X-Request-Id` wins, else the trace-id of a valid
+/// version-00 W3C `traceparent` header, else a fresh random one.
+///
+/// `X-Request-Id` is validated by the same rule as [`request_id`]. A `traceparent` is accepted
+/// only when it matches W3C Trace Context version `00`:
+/// `00-<32 lower-case hex>-<16 lower-case hex>-<2 lower-case hex>` with neither the trace-id nor
+/// the parent-id all zeros.
+#[must_use]
+pub fn request_id_from(x_request_id: Option<&str>, traceparent: Option<&str>) -> String {
+    if let Some(id) = x_request_id.filter(|v| is_valid_request_id(v)) {
+        return id.to_owned();
+    }
+    if let Some(trace_id) = traceparent.and_then(parse_trace_id) {
+        return trace_id.to_owned();
+    }
+    generate_request_id()
+}
+
 fn is_valid_request_id(v: &str) -> bool {
     (1..=REQUEST_ID_MAX).contains(&v.len())
         && v.bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+fn is_lower_hex(s: &str) -> bool {
+    s.bytes()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn parse_trace_id(traceparent: &str) -> Option<&str> {
+    let mut parts = traceparent.trim().split('-');
+    let version = parts.next()?;
+    let trace_id = parts.next()?;
+    let parent_id = parts.next()?;
+    let trace_flags = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let valid = version == "00"
+        && trace_id.len() == 32
+        && parent_id.len() == 16
+        && trace_flags.len() == 2
+        && is_lower_hex(trace_id)
+        && is_lower_hex(parent_id)
+        && is_lower_hex(trace_flags)
+        && trace_id.bytes().any(|b| b != b'0')
+        && parent_id.bytes().any(|b| b != b'0');
+    valid.then_some(trace_id)
 }
 
 /// 128 random bits as 32 lower-case hex digits.
