@@ -115,9 +115,11 @@ just release 0.3.0        # on a clean main with a green gate: tag v0.3.0 (add `
 ```
 
 CI: `.github/workflows/check.yml` runs `just q-check` on every push to `main` and every pull request;
-`.github/workflows/release.yml` creates the GitHub release for a `v*` tag and, while the repo variable
-`PUBLISH_CRATES` is `true`, publishes the crate to crates.io from the environment `crates-io` (the secret
-`CARGO_REGISTRY_TOKEN` while it exists, trusted publishing otherwise). For an existing tag:
+`.github/workflows/release.yml` calls the org's reusable
+[rust-lib-release](https://github.com/evocaslab/.github#release-kit) workflow: for a `v*` tag it runs fmt, clippy and
+the tests, publishes the crate to crates.io from the environment `crates-io` while the repo variable `PUBLISH_CRATES`
+is `true` (the secret `CARGO_REGISTRY_TOKEN` while it exists, trusted publishing otherwise), then creates the GitHub
+release with the `CHANGELOG.md` section of the version. For an existing tag:
 `gh workflow run release.yml --ref vX.Y.Z`.
 
 The public API is the exported items, the cargo features and the config keys. `just q-semver` checks it against the
