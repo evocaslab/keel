@@ -1,4 +1,4 @@
-//! The JSON error body of every failed API request: `{"code": "...", "detail": "...", "fields": {...}}`.
+//! The JSON error body of every failed API request: `{"code": "...", "detail": "...", "fields": {...}, "request_id": "..."}`.
 
 use std::collections::BTreeMap;
 
@@ -20,6 +20,9 @@ pub struct ErrorBody {
     /// Field name to message, for validation errors.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fields: BTreeMap<String, String>,
+    /// The request id for correlating this error with server logs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
 }
 
 /// A failed request: a status, a body and an optional `Retry-After`.
@@ -40,6 +43,7 @@ impl ApiError {
                 code: code.to_owned(),
                 detail: detail.to_owned(),
                 fields: BTreeMap::new(),
+                request_id: None,
             },
             retry_after_secs: None,
         }
@@ -92,6 +96,14 @@ impl ApiError {
     #[must_use]
     pub fn with_retry_after(mut self, secs: u64) -> Self {
         self.retry_after_secs = Some(secs);
+        self
+    }
+
+    /// Attach a request id to the error body (an empty id is ignored).
+    #[must_use]
+    pub fn with_request_id(mut self, request_id: impl Into<String>) -> Self {
+        let id = request_id.into();
+        self.body.request_id = (!id.is_empty()).then_some(id);
         self
     }
 

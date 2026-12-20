@@ -45,8 +45,8 @@ Each web API behaviour the library promises is asserted by a test in `tests/prac
 | --- | --- | --- |
 | `clock` | always | `Clock` trait, `SystemClock`, settable `FixedClock` (inject it, never call the system time in logic) |
 | `shutdown` | `shutdown` | `signal()` completes on ctrl-c or SIGTERM; `drain(work, limit)` bounds the wait |
-| `telemetry` | `telemetry` | `init(default_filter)` (`RUST_LOG`, journald style without timestamps), `request_id` (safe client id or random) |
-| `error` | `axum` | `ApiError` answers `{code, detail, fields?}`, `Retry-After` on 429, a 500 logs its cause and leaks nothing |
+| `telemetry` | `telemetry` | `init(default_filter)` (`RUST_LOG`, journald style without timestamps), `request_id` (safe client id or random), `request_id_from(x_request_id, traceparent)` (valid `X-Request-Id`, else W3C `traceparent` trace-id, else random) |
+| `error` | `axum` | `ApiError` answers `{code, detail, fields?, request_id?}`, `with_request_id`, `Retry-After` on 429, a 500 logs its cause and leaks nothing |
 | `health` | `axum` | `liveness()` (no dependency touched), `readiness(&checks)` (503 and the check names, never the failure text) |
 | `config` | always | `Secret<T>` (Debug/Display print `Secret(..)`), `env_or_file(get, name, strict_perms)` (`NAME` or `NAME_FILE`, never both, trimmed), `first_set(get, names)` (deprecated-name fallback, returns the name used), `validated_url` (absolute http(s), no credentials/query/fragment); loaders take a lookup closure, no process env |
 | `fs` | always | `atomic_write(path, bytes, Mode)`: temp file in the same folder (mode at creation), fsync, rename, folder fsync; temp removed on error; a symlink at the target is replaced, not followed |

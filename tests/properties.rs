@@ -8,7 +8,7 @@ use std::sync::Arc;
 use keel::clock::{Clock, FixedClock};
 use keel::config::{Secret, env_or_file, first_set, validated_url};
 use keel::guard::AllowedHosts;
-use keel::telemetry::{REQUEST_ID_MAX, request_id};
+use keel::telemetry::{REQUEST_ID_MAX, request_id, request_id_from};
 use keel::window::FixedWindows;
 use proptest::prelude::*;
 use time::{Duration, OffsetDateTime};
@@ -115,6 +115,19 @@ proptest! {
             "{id:?}"
         );
         prop_assert_eq!(request_id(Some(&good)), good);
+    }
+
+    #[test]
+    fn request_id_from_never_panics_and_returns_a_safe_id(
+        client_id in proptest::option::of(nasty(REQUEST_ID_MAX + 8)),
+        traceparent in proptest::option::of(nasty(64)),
+    ) {
+        let id = request_id_from(client_id.as_deref(), traceparent.as_deref());
+        prop_assert!((1..=REQUEST_ID_MAX).contains(&id.len()), "{id:?}");
+        prop_assert!(
+            id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')),
+            "{id:?}"
+        );
     }
 
     #[test]
