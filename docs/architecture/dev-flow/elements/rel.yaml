@@ -3,4 +3,4 @@ kind: component
 name: "Release gate"
 tags: [tier, final]
 lane: Release
-description: "`just release <version>`: tag = Cargo.toml version, green gate, CHANGELOG section, cargo-semver-checks, annotated `vX.Y.Z` tag; CI `release.yml` runs on the tag and publishes to crates.io only while the repo variable PUBLISH_CRATES is true."
+description: "`just release <version>`: tag = Cargo.toml version, green gate, CHANGELOG section, cargo-semver-checks, annotated `vX.Y.Z` tag; CI `release.yml` runs on the tag and calls the shared rust-lib-release workflow (tag and main check, fmt, clippy, tests), which publishes to crates.io only while the repo variable PUBLISH_CRATES is true and then creates the GitHub release; its notes are the CHANGELOG section."

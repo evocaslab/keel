@@ -6,7 +6,7 @@ use axum::body::to_bytes;
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use keel::clock::{Clock, FixedClock, SystemClock};
-use keel::error::{ApiError, INTERNAL_DETAIL};
+use keel::error::{ApiError, ErrorBody, INTERNAL_DETAIL};
 use keel::health::{Check, liveness, readiness};
 use keel::telemetry::{self, REQUEST_ID_MAX, Style};
 use time::{Duration as Span, OffsetDateTime};
@@ -151,6 +151,36 @@ async fn an_internal_error_never_leaks_its_cause() {
     assert!(!body.to_string().contains("hunter2"));
 }
 
+#[tokio::test]
+async fn an_error_body_carries_a_request_id_when_set() {
+    let (_, _, body) = json(
+        ApiError::new(StatusCode::BAD_REQUEST, "bad_request", "missing field")
+            .with_request_id("req-42")
+            .into_response(),
+    )
+    .await;
+    assert_eq!(
+        body,
+        serde_json::json!({
+            "code": "bad_request",
+            "detail": "missing field",
+            "request_id": "req-42"
+        })
+    );
+
+    let (_, _, empty) = json(
+        ApiError::new(StatusCode::BAD_REQUEST, "bad_request", "missing field")
+            .with_request_id("")
+            .into_response(),
+    )
+    .await;
+    assert!(empty.get("request_id").is_none());
+
+    let parsed: ErrorBody =
+        serde_json::from_str(r#"{"code":"not_found","detail":"no such run"}"#).unwrap();
+    assert_eq!(parsed.request_id, None);
+}
+
 // health
 
 #[tokio::test]
@@ -216,6 +246,61 @@ fn an_unsafe_or_missing_request_id_is_replaced_by_a_random_one() {
         assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
     }
     assert_ne!(telemetry::request_id(None), telemetry::request_id(None));
+}
+
+#[test]
+fn request_id_from_prefers_valid_x_request_id_then_traceparent() {
+    let valid_tp = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    let trace_id = "4bf92f3577b34da6a3ce929d0e0e4736";
+
+    assert_eq!(
+        telemetry::request_id_from(Some("client-id"), Some(valid_tp)),
+        "client-id"
+    );
+    assert_eq!(telemetry::request_id_from(None, Some(valid_tp)), trace_id);
+    assert_eq!(
+        telemetry::request_id_from(Some("bad id"), Some(valid_tp)),
+        trace_id
+    );
+    assert_eq!(
+        telemetry::request_id_from(
+            None,
+            Some("  00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00  ")
+        ),
+        "0af7651916cd43dd8448eb211c80319c"
+    );
+}
+
+#[test]
+fn an_invalid_traceparent_is_replaced_by_a_random_request_id() {
+    for bad in [
+        "",
+        // Non-00 version and forbidden version ff.
+        "01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        // All-zero trace-id and all-zero parent-id.
+        "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01",
+        // Upper-case hex.
+        "00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00F067AA0BA902B7-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-0A",
+        // Wrong number of fields or wrong field lengths.
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-extra",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
+        "00-4bf92f3577b34da6a3ce929d0e0e473-00f067aa0ba902b7-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e47360-00f067aa0ba902b7-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-1",
+        // Non-hex character and inner whitespace.
+        "00-4bf92f3577b34da6a3ce929d0e0e473g-00f067aa0ba902b7-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736 -00f067aa0ba902b7-01",
+    ] {
+        let id = telemetry::request_id_from(None, Some(bad));
+        assert_eq!(id.len(), 32, "{bad:?}");
+        assert!(id.bytes().all(|b| b.is_ascii_hexdigit()), "{bad:?}");
+        assert_ne!(id, "00000000000000000000000000000000", "{bad:?}");
+    }
 }
 
 // shutdown

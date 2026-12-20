@@ -5,6 +5,17 @@ config, atomic file writes, tracing setup, JSON errors, health routes, CSRF and 
 client with required timeouts, and fixed-window counters. No framework, storage or schema of its own. Part of
 [evocaslab](https://github.com/evocaslab).
 
+## In plain words
+
+Every web service needs the same basic plumbing—like reading passwords safely from config, answering "are you alive?"
+health checks, shutting down cleanly, and returning clear error messages—but copying that setup between projects is
+slow and error-prone. `keel` gives Rust teams those shared backend building blocks in one tested library, including
+helpers for configuration, health routes, error responses, Axum web guards, and HTTP clients. Instead of a full
+framework, you turn on only the pieces your service needs and plug them into your own app. For example, if a check
+fails, `keel`'s readiness route reports which dependency is down without leaking internal error text, and its `Secret`
+wrapper hides sensitive values if they are ever printed to logs. It is built for Rust developers and teams running
+backend web services who want the same safe foundation from day one.
+
 ## Install
 
 From [crates.io](https://crates.io/crates/evocaslab-keel), for versions published there (the first is 0.6.1):
@@ -34,8 +45,8 @@ Each web API behaviour the library promises is asserted by a test in `tests/prac
 | --- | --- | --- |
 | `clock` | always | `Clock` trait, `SystemClock`, settable `FixedClock` (inject it, never call the system time in logic) |
 | `shutdown` | `shutdown` | `signal()` completes on ctrl-c or SIGTERM; `drain(work, limit)` bounds the wait |
-| `telemetry` | `telemetry` | `init(default_filter)` (`RUST_LOG`, journald style without timestamps), `request_id` (safe client id or random) |
-| `error` | `axum` | `ApiError` answers `{code, detail, fields?}`, `Retry-After` on 429, a 500 logs its cause and leaks nothing |
+| `telemetry` | `telemetry` | `init(default_filter)` (`RUST_LOG`, journald style without timestamps), `request_id` (safe client id or random), `request_id_from(x_request_id, traceparent)` (valid `X-Request-Id`, else W3C `traceparent` trace-id, else random) |
+| `error` | `axum` | `ApiError` answers `{code, detail, fields?, request_id?}`, `with_request_id`, `Retry-After` on 429, a 500 logs its cause and leaks nothing |
 | `health` | `axum` | `liveness()` (no dependency touched), `readiness(&checks)` (503 and the check names, never the failure text) |
 | `config` | always | `Secret<T>` (Debug/Display print `Secret(..)`), `env_or_file(get, name, strict_perms)` (`NAME` or `NAME_FILE`, never both, trimmed), `first_set(get, names)` (deprecated-name fallback, returns the name used), `validated_url` (absolute http(s), no credentials/query/fragment); loaders take a lookup closure, no process env |
 | `fs` | always | `atomic_write(path, bytes, Mode)`: temp file in the same folder (mode at creation), fsync, rename, folder fsync; temp removed on error; a symlink at the target is replaced, not followed |
@@ -106,9 +117,11 @@ just release 0.3.0        # on a clean main with a green gate: tag v0.3.0 (add `
 ```
 
 CI: `.github/workflows/check.yml` runs `just q-check` on every push to `main` and every pull request;
-`.github/workflows/release.yml` creates the GitHub release for a `v*` tag and, while the repo variable
-`PUBLISH_CRATES` is `true`, publishes the crate to crates.io from the environment `crates-io` (the secret
-`CARGO_REGISTRY_TOKEN` while it exists, trusted publishing otherwise). For an existing tag:
+`.github/workflows/release.yml` calls the org's reusable
+[rust-lib-release](https://github.com/evocaslab/.github#release-kit) workflow: for a `v*` tag it runs fmt, clippy and
+the tests, publishes the crate to crates.io from the environment `crates-io` while the repo variable `PUBLISH_CRATES`
+is `true` (the secret `CARGO_REGISTRY_TOKEN` while it exists, trusted publishing otherwise), then creates the GitHub
+release with the `CHANGELOG.md` section of the version. For an existing tag:
 `gh workflow run release.yml --ref vX.Y.Z`.
 
 The public API is the exported items, the cargo features and the config keys. `just q-semver` checks it against the
