@@ -6,6 +6,13 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+### Added
+
+- `proxy_identity` (feature `proxy-identity`): `VerifiedProxyIdentity`, `IdentityKind`, `Verdict`, `Provider` trait,
+  `StripIdentityHeadersLayer`, `ProxyIdentityLayer`, and `TailscaleServe` (trusted only from a loopback peer on a
+  loopback-only listener); `VerifiedProxyIdentity::matches` does exact whole-address lowercase matching without
+  stripping `+tag` or dots.
+
 ## [0.6.1] - 2026-12-14
 
 No code change.

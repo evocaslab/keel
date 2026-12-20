@@ -71,6 +71,7 @@ fn features_gate_the_optional_modules() {
         ("axum", "guard"),
         ("axum", "health"),
         ("client", "http"),
+        ("proxy-identity", "proxy_identity"),
         ("shutdown", "shutdown"),
         ("telemetry", "telemetry"),
     ] {

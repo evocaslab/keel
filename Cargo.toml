@@ -29,6 +29,8 @@ axum = ["dep:axum", "dep:serde", "dep:tracing"]
 
 # `client`: `http::client` with required timeouts and `strip_url`; pulls in `reqwest` (rustls, no default features).
 client = ["dep:reqwest"]
+# `proxy-identity`: proxy identity types, `Provider` trait, header-stripping layer and Tailscale Serve; pulls in `axum`, `tower`, `tracing`.
+proxy-identity = ["dep:axum", "dep:tower", "dep:tracing"]
 
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["json"], optional = true }
@@ -37,11 +39,12 @@ reqwest = { version = "0.13.5", default-features = false, features = ["rustls"],
 serde = { version = "1", features = ["derive"], optional = true }
 time = { version = "0.3.55", default-features = false, features = ["std"] }
 tokio = { version = "1", default-features = false, features = ["signal", "time", "macros", "rt"], optional = true }
+tower = { version = "0.5", default-features = false, optional = true }
 tracing = { version = "0.1.44", optional = true }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "env-filter", "ansi", "std"], optional = true }
 
 [dev-dependencies]
-keel = { path = ".", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
+keel = { path = ".", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client", "proxy-identity"] }
 axum = { version = "0.8.9", default-features = false, features = ["json", "tokio", "http1"] }
 tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }
