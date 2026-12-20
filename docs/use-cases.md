@@ -16,6 +16,7 @@ each use case below names the module and the cargo feature that serves it. The a
 | refuse unknown hosts, cross-site writes and missing security headers | the service is safe behind a proxy and in a browser | `guard::AllowedHosts`, `CsrfGuard`, `SecurityHeaders` (`axum`) |
 | call another HTTP service with timeouts that cannot be forgotten | one slow upstream never blocks the service | `http::client`, `ClientConfig`, `strip_url` (`client`) |
 | bound what requests without a session can write | a flood fills neither the database nor the log | `window::FixedWindows` (always) |
+| verify proxy-terminated identity and strip spoofable headers | forged headers from untrusted peers are dropped | `proxy_identity` (`proxy-identity`) |
 
 ## Not a use case
 

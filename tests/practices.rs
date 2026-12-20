@@ -941,3 +941,199 @@ mod http_practices {
         assert!(stripped.url().is_none());
     }
 }
+
+// proxy identity
+
+mod proxy_identity_practices {
+    use std::net::SocketAddr;
+
+    use axum::Router;
+    use axum::body::Body;
+    use axum::extract::ConnectInfo;
+    use axum::http::{HeaderName, Request, StatusCode};
+    use axum::routing::get;
+    use keel::proxy_identity::{
+        IdentityKind, ProxyIdentityLayer, SPOOFABLE_IDENTITY_HEADERS, StripIdentityHeadersLayer,
+        TAILSCALE_USER_LOGIN, TAILSCALE_USER_NAME, TailscaleServe, Verdict, VerifiedProxyIdentity,
+    };
+    use tower::ServiceExt;
+
+    async fn echo_headers_and_verdict(req: Request<Body>) -> (StatusCode, String) {
+        let verdict = req.extensions().get::<Verdict>().cloned();
+        let has_spoofable = SPOOFABLE_IDENTITY_HEADERS
+            .iter()
+            .any(|name| req.headers().contains_key(*name));
+        let has_auth = req.headers().contains_key("authorization");
+        let summary = match verdict {
+            Some(Verdict::Verified(id)) => format!(
+                "verified:{}:{}:{has_spoofable}:{has_auth}",
+                id.provider, id.subject
+            ),
+            Some(Verdict::Absent) => format!("absent:{has_spoofable}:{has_auth}"),
+            Some(Verdict::Denied(_)) => format!("denied:{has_spoofable}:{has_auth}"),
+            None => format!("none:{has_spoofable}:{has_auth}"),
+        };
+        (StatusCode::OK, summary)
+    }
+
+    #[tokio::test]
+    async fn strip_layer_removes_every_spoofable_identity_header() {
+        let app = Router::new()
+            .route("/check", get(echo_headers_and_verdict))
+            .layer(StripIdentityHeadersLayer::new());
+
+        let mut builder = Request::builder()
+            .uri("/check")
+            .header("authorization", "Bearer ok");
+        for name in SPOOFABLE_IDENTITY_HEADERS {
+            builder = builder.header(*name, "forged");
+        }
+        let req = builder.body(Body::empty()).unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        assert_eq!(std::str::from_utf8(&bytes).unwrap(), "none:false:true");
+    }
+
+    #[tokio::test]
+    async fn strip_layer_also_removes_custom_extra_headers() {
+        let custom = HeaderName::from_static("x-custom-proxy-user");
+        let app = Router::new()
+            .route(
+                "/check",
+                get(|req: Request<Body>| async move {
+                    let present = req.headers().contains_key("x-custom-proxy-user");
+                    if present { "present" } else { "stripped" }
+                }),
+            )
+            .layer(StripIdentityHeadersLayer::new().with_headers([custom.clone()]));
+
+        let req = Request::builder()
+            .uri("/check")
+            .header(custom, "forged")
+            .body(Body::empty())
+            .unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        assert_eq!(std::str::from_utf8(&bytes).unwrap(), "stripped");
+    }
+
+    #[tokio::test]
+    async fn tailscale_serve_accepts_loopback_peer_on_loopback_listener_and_strips_headers() {
+        let listen: SocketAddr = "127.0.0.1:8080".parse().unwrap();
+        let peer: SocketAddr = "127.0.0.1:54321".parse().unwrap();
+        let app = Router::new()
+            .route("/check", get(echo_headers_and_verdict))
+            .layer(ProxyIdentityLayer::new(TailscaleServe::from_listen_addr(
+                listen,
+            )));
+
+        let mut req = Request::builder()
+            .uri("/check")
+            .header(TAILSCALE_USER_LOGIN, "alice@example.com")
+            .header(TAILSCALE_USER_NAME, "Alice")
+            .header("authorization", "Bearer ok")
+            .body(Body::empty())
+            .unwrap();
+        req.extensions_mut().insert(ConnectInfo(peer));
+
+        let res = app.oneshot(req).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        assert_eq!(
+            std::str::from_utf8(&bytes).unwrap(),
+            "verified:tailscale-serve:alice@example.com:false:true"
+        );
+    }
+
+    #[tokio::test]
+    async fn tailscale_serve_drops_forged_headers_from_non_loopback_or_missing_peer() {
+        let listen: SocketAddr = "127.0.0.1:8080".parse().unwrap();
+        let cases: &[(&str, Option<SocketAddr>)] = &[
+            ("public ipv4", Some("203.0.113.5:40000".parse().unwrap())),
+            ("lan ipv4", Some("192.168.1.10:40000".parse().unwrap())),
+            ("unknown peer", None),
+        ];
+
+        for (label, peer) in cases {
+            let app = Router::new()
+                .route("/check", get(echo_headers_and_verdict))
+                .layer(ProxyIdentityLayer::new(TailscaleServe::from_listen_addr(
+                    listen,
+                )));
+            let mut req = Request::builder()
+                .uri("/check")
+                .header(TAILSCALE_USER_LOGIN, "admin@example.com")
+                .header("cf-access-jwt-assertion", "forged")
+                .body(Body::empty())
+                .unwrap();
+            if let Some(addr) = peer {
+                req.extensions_mut().insert(ConnectInfo(*addr));
+            }
+            let res = app.oneshot(req).await.unwrap();
+            let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+                .await
+                .unwrap();
+            assert_eq!(
+                std::str::from_utf8(&bytes).unwrap(),
+                "denied:false:false",
+                "case {label}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn tailscale_serve_denies_when_listener_is_not_loopback_only() {
+        let listen: SocketAddr = "0.0.0.0:8080".parse().unwrap();
+        let peer: SocketAddr = "127.0.0.1:54321".parse().unwrap();
+        let app = Router::new()
+            .route("/check", get(echo_headers_and_verdict))
+            .layer(ProxyIdentityLayer::new(TailscaleServe::from_listen_addr(
+                listen,
+            )));
+
+        let mut req = Request::builder()
+            .uri("/check")
+            .header(TAILSCALE_USER_LOGIN, "alice@example.com")
+            .body(Body::empty())
+            .unwrap();
+        req.extensions_mut().insert(ConnectInfo(peer));
+
+        let res = app.oneshot(req).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        assert_eq!(std::str::from_utf8(&bytes).unwrap(), "denied:false:false");
+    }
+
+    #[test]
+    fn matches_is_exact_whole_address_lowercase_only() {
+        let id = VerifiedProxyIdentity {
+            provider: "tailscale-serve".to_owned(),
+            kind: IdentityKind::User,
+            subject: "Alice@Example.COM".to_owned(),
+            email: Some("Alice@Example.COM".to_owned()),
+            name: Some("Alice".to_owned()),
+        };
+
+        let cases = [
+            ("alice@example.com", true),
+            ("ALICE@EXAMPLE.COM", true),
+            ("alice+tag@example.com", false),
+            ("a.lice@example.com", false),
+            ("alice@example.org", false),
+            (" alice@example.com", false),
+            ("", false),
+        ];
+        for (candidate, expected) in cases {
+            assert_eq!(id.matches(candidate), expected, "candidate {candidate:?}");
+        }
+
+        let no_email = VerifiedProxyIdentity { email: None, ..id };
+        assert!(!no_email.matches("alice@example.com"));
+    }
+}

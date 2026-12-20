@@ -8,6 +8,7 @@ use std::sync::Arc;
 use keel::clock::{Clock, FixedClock};
 use keel::config::{Secret, env_or_file, first_set, validated_url};
 use keel::guard::AllowedHosts;
+use keel::proxy_identity::{IdentityKind, VerifiedProxyIdentity};
 use keel::telemetry::{REQUEST_ID_MAX, request_id, request_id_from};
 use keel::window::FixedWindows;
 use proptest::prelude::*;
@@ -218,4 +219,28 @@ fn request_id_without_a_client_value_is_unique() {
         request_id(None),
         "128 random bits collide"
     );
+}
+
+proptest! {
+    #[test]
+    fn verified_proxy_identity_matches_never_strips_plus_tags_or_dots(
+        local in "[a-z0-9]{1,8}",
+        tag in "[a-z0-9]{1,6}",
+        domain in "[a-z0-9]{1,8}\\.[a-z]{2,4}",
+    ) {
+        let base = format!("{local}@{domain}");
+        let with_tag = format!("{local}+{tag}@{domain}");
+        let with_dot = format!("{local}.{tag}@{domain}");
+        let id = VerifiedProxyIdentity {
+            provider: "tailscale-serve".to_owned(),
+            kind: IdentityKind::User,
+            subject: base.clone(),
+            email: Some(base.clone()),
+            name: None,
+        };
+        prop_assert!(id.matches(&base));
+        prop_assert!(id.matches(&base.to_ascii_uppercase()));
+        prop_assert!(!id.matches(&with_tag));
+        prop_assert!(!id.matches(&with_dot));
+    }
 }

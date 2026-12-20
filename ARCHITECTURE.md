@@ -1,6 +1,6 @@
 # Architecture
 
-Reviewed against the code on 2026-12-14.
+Reviewed against the code on 2026-12-20.
 
 keel is a Rust library (a crate, delivered as a git tag and, once the release workflow's publish job is switched on,
 as `evocaslab-keel` on crates.io) with the basics every evocaslab web
@@ -44,7 +44,7 @@ parts inside it, with the cargo feature each needs (`Cargo.toml`, `[features]`).
 ```mermaid
 flowchart TB
     accTitle: Containers
-    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config, fs and window. Feature-gated modules are shutdown, telemetry, the axum group of error, health and guard, and the http client.
+    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config, fs and window. Feature-gated modules are shutdown, telemetry, the axum group of error, health and guard, the http client, and proxy_identity.
     subgraph proc["Service process"]
         code["Service code [Rust, owns the domain]"]
         subgraph core["keel always on"]
@@ -58,6 +58,7 @@ flowchart TB
             telemetry["telemetry [feature telemetry]"]
             axumgrp["error, health, guard [feature axum]"]
             httpc["http [feature client]"]
+            proxyid["proxy_identity [feature proxy-identity]"]
         end
         code --> core
         code --> gated
@@ -72,7 +73,7 @@ flowchart TB
     classDef store fill:#E0ECE0,stroke:#2E7D32,stroke-width:2px,color:#1B1F24
     classDef trigger fill:#F1E7D9,stroke:#A35F00,stroke-width:2px,color:#1B1F24
     classDef external fill:#E9E9E9,stroke:#6E6E6E,stroke-width:2px,color:#1B1F24,stroke-dasharray:5 3
-    class code,clock,config,fsmod,winmod,shutdown,telemetry,axumgrp,httpc service
+    class code,clock,config,fsmod,winmod,shutdown,telemetry,axumgrp,httpc,proxyid service
     class pm trigger
     class user person
     class up,sink external
@@ -80,8 +81,8 @@ flowchart TB
 ```
 
 Features and what they pull in: `shutdown` pulls `tokio`; `telemetry` pulls `tracing`, `tracing-subscriber`,
-`getrandom`; `axum` pulls `axum`, `serde`, `tracing`; `client` pulls `reqwest` (rustls). No feature is on
-by default. Always available: `time` only.
+`getrandom`; `axum` pulls `axum`, `serde`, `tracing`; `client` pulls `reqwest` (rustls); `proxy-identity` pulls
+`axum`, `tower`, `tracing`. No feature is on by default. Always available: `time` only.
 
 ## Codemap
 
@@ -103,6 +104,7 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
 - `src/guard.rs` (`axum`): `CsrfGuard`, `SecurityHeaders`, `AllowedHosts` and their middleware. Builds on
   `error::ApiError`; knows no route or domain.
 - `src/http.rs` (`client`): `ClientConfig`, `client`, `strip_url`. Both timeouts are required; knows `reqwest` only.
+- `src/proxy_identity.rs` (`proxy-identity`): `VerifiedProxyIdentity`, `Verdict`, `Provider`, `StripIdentityHeadersLayer`, `ProxyIdentityLayer`, `TailscaleServe`. Strips spoofable proxy identity headers and verifies proxy-terminated identity; knows no session, user table or route policy.
 
 ## Flows
 

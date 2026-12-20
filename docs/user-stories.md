@@ -1,6 +1,6 @@
 # User stories: keel
 
-Reviewed against the code on 2026-12-10.
+Reviewed against the code on 2026-12-20.
 
 One entry per goal a service developer reaches with keel, the Given/When/Then lines that confirm it, and the test in
 `tests/practices.rs` that proves it. Status: `built` (every line names a test that exists), `partial`, `planned`, `gap`.
@@ -20,6 +20,7 @@ The short table of the same goals, with the module and cargo feature of each, is
 | US-8 | refuse unknown hosts and cross-site writes          | service developer       | built  |
 | US-9 | call another HTTP service with required timeouts    | service developer       | built  |
 | US-10 | bound what traffic without a session can write     | service developer       | built  |
+| US-11 | verify proxy-terminated identity and strip headers  | service developer       | built  |
 
 ## US-1: inject the current time
 
@@ -207,6 +208,28 @@ accept:
     test: hits_are_counted_per_key_and_start_again_when_the_window_ends
   - gwt: Given a full window, when another call arrives, then it is refused with the time left.
     test: a_full_window_refuses_with_the_time_left_and_refusals_do_not_extend_it
+proof:
+  cmd: cargo test --all-features
+```
+
+## US-11: verify proxy-terminated identity and strip spoofable headers
+
+```yaml
+schema: 1
+id: US-11
+actor: service developer
+goal: verify proxy-terminated identity and strip spoofable headers
+why: so that forged headers from untrusted peers are dropped before handlers read them
+status: built
+accept:
+  - gwt: Given a request with spoofable identity headers, when StripIdentityHeadersLayer runs, then every spoofable header is removed.
+    test: strip_layer_removes_every_spoofable_identity_header
+  - gwt: Given Tailscale Serve headers from a loopback peer on a loopback listener, when ProxyIdentityLayer runs, then the identity is verified and the headers are stripped.
+    test: tailscale_serve_accepts_loopback_peer_on_loopback_listener_and_strips_headers
+  - gwt: Given Tailscale Serve headers from a non-loopback or missing peer, when ProxyIdentityLayer runs, then the verdict is Denied and forged headers are dropped.
+    test: tailscale_serve_drops_forged_headers_from_non_loopback_or_missing_peer
+  - gwt: Given a VerifiedProxyIdentity, when matches() is called, then only an exact whole-address lowercase match succeeds.
+    test: matches_is_exact_whole_address_lowercase_only
 proof:
   cmd: cargo test --all-features
 ```

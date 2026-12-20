@@ -8,6 +8,10 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ### Added
 
+- `proxy_identity` (feature `proxy-identity`): `VerifiedProxyIdentity`, `IdentityKind`, `Verdict`, `Provider` trait,
+  `StripIdentityHeadersLayer`, `ProxyIdentityLayer`, and `TailscaleServe` (trusted only from a loopback peer on a
+  loopback-only listener); `VerifiedProxyIdentity::matches` does exact whole-address lowercase matching without
+  stripping `+tag` or dots. (B-261126-keel-proxy-identity-core)
 - `telemetry::request_id_from(x_request_id, traceparent)`: accepts a valid `X-Request-Id`, else the trace-id of a
   valid version-00 W3C `traceparent` header (32 lower-case hex digits, non-zero trace-id and parent-id), else a
   fresh random id. (B-261126-keel-request-id-trace-context)
