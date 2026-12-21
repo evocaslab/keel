@@ -93,7 +93,8 @@ impl VerifiedProxyIdentity {
         if email.is_empty() || expected.is_empty() {
             return false;
         }
-        email.to_lowercase() == expected.to_lowercase()
+        // ASCII-only folding: Unicode lowercasing maps U+212A (Kelvin sign) to `k`.
+        email.eq_ignore_ascii_case(expected)
     }
 }
 
@@ -422,6 +423,20 @@ mod tests {
         assert!(!id.matches("alice+tag@example.com"));
         assert!(!id.matches("a.lice@example.com"));
         assert!(!id.matches(""));
+    }
+
+    #[test]
+    fn matches_rejects_non_ascii_lookalikes() {
+        let id = VerifiedProxyIdentity {
+            provider: "tailscale-serve".to_owned(),
+            kind: IdentityKind::User,
+            subject: "kim@example.com".to_owned(),
+            email: Some("kim@example.com".to_owned()),
+            name: None,
+        };
+        // U+212A KELVIN SIGN lowercases to ASCII `k` under Unicode folding.
+        assert!(!id.matches("\u{212A}im@example.com"));
+        assert!(id.matches("KIM@Example.com"));
     }
 
     #[test]
