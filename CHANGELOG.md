@@ -8,6 +8,9 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ### Added
 
+- Licence layout: documentation is CC BY 4.0 (`LICENSES/`, `REUSE.toml`, `reuse lint` in the gate); the name is reserved
+  (`TRADEMARKS.md`); contributions need a DCO sign-off (`CONTRIBUTING.md`).
+
 - `proxy_identity` (feature `proxy-identity`): `VerifiedProxyIdentity`, `IdentityKind`, `Verdict`, `Provider` trait,
   `StripIdentityHeadersLayer`, `ProxyIdentityLayer`, and `TailscaleServe` (trusted only from a loopback peer on a
   loopback-only listener); `VerifiedProxyIdentity::matches` does exact whole-address lowercase matching without
