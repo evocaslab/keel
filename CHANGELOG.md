@@ -6,6 +6,8 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-22
+
 ### Added
 
 - Feature `otlp` (implies `telemetry`): `telemetry::init_with_otlp(default_filter, service_name)` also exports spans
