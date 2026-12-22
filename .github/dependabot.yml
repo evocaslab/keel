@@ -37,6 +37,9 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+      # Our own packages skip the cooldown: a release is adopted the same day.
+      exclude:
+        - "https://github.com/evocaslab/pre-commit-just"
     # shellcheck-py tags `v0.11.0.1-1`; Dependabot reads `-1` as a pre-release and proposes the older `v0.11.0.1`.
     ignore:
       - dependency-name: https://github.com/shellcheck-py/shellcheck-py
@@ -55,6 +58,9 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+      # Our own packages skip the cooldown: a release is adopted the same day.
+      exclude:
+        - "evocaslab/.github/.github/workflows/rust-lib-release.yml"
     groups:
       minor-and-patch:
         applies-to: version-updates
