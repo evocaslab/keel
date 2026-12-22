@@ -303,6 +303,235 @@ fn an_invalid_traceparent_is_replaced_by_a_random_request_id() {
     }
 }
 
+// span export
+//
+// `init_with_otlp` reads the environment and installs a global subscriber, so each case runs `child`
+// in a process of its own with its own variables.
+
+#[cfg(feature = "otlp")]
+mod otlp_practices {
+    use std::io::{Read as _, Write as _};
+    use std::net::TcpListener;
+    use std::process::Command;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    use keel::telemetry::init_with_otlp;
+
+    const CHILD: &str = "KEEL_OTLP_CHILD";
+    const EVENT: &str = "event-text-that-stays-here";
+
+    #[cfg(target_os = "linux")]
+    fn threads() -> usize {
+        std::fs::read_dir("/proc/self/task").unwrap().count()
+    }
+
+    fn emit() {
+        let span = tracing::info_span!("exported-span", job = "nightly");
+        let _entered = span.enter();
+        tracing::info!("{EVENT}");
+        tracing::debug_span!("debug-only-span").in_scope(|| {});
+    }
+
+    #[test]
+    fn child() {
+        let Ok(mode) = std::env::var(CHILD) else {
+            return;
+        };
+        #[cfg(target_os = "linux")]
+        let before = threads();
+        let run = |mode: &str| {
+            let guard = init_with_otlp("info", "keel-test").unwrap();
+            println!("exporting={}", guard.is_exporting());
+            #[cfg(target_os = "linux")]
+            if mode == "off" {
+                assert_eq!(threads(), before, "no thread without an endpoint");
+            }
+            emit();
+            drop(guard);
+        };
+        if mode == "tokio" {
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async { run(&mode) });
+        } else {
+            run(&mode);
+        }
+    }
+
+    /// Runs `child` with `env` and returns what it printed.
+    fn run_child(mode: &str, env: &[(&str, &str)]) -> String {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", "otlp_practices::child", "--nocapture"])
+            .env_clear()
+            .env(CHILD, mode)
+            .env("NO_COLOR", "1")
+            .envs(env.iter().copied());
+        let output = command.output().unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.status.success(), "{text}");
+        text
+    }
+
+    /// A collector that accepts one request: its address, then the request head and body.
+    fn collector() -> (String, mpsc::Receiver<(String, Vec<u8>)>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0_u8; 4096];
+            loop {
+                let n = stream.read(&mut chunk).unwrap();
+                assert!(n > 0, "the request ended early");
+                request.extend_from_slice(&chunk[..n]);
+                let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") else {
+                    continue;
+                };
+                let head = String::from_utf8_lossy(&request[..end]).into_owned();
+                let length: usize = head
+                    .lines()
+                    .filter_map(|line| line.split_once(':'))
+                    .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                    .map(|(_, value)| value.trim().parse().unwrap())
+                    .unwrap();
+                if request.len() >= end + 4 + length {
+                    stream
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                        )
+                        .unwrap();
+                    sender.send((head, request[end + 4..].to_vec())).unwrap();
+                    break;
+                }
+            }
+        });
+        (address, receiver)
+    }
+
+    fn contains(body: &[u8], text: &str) -> bool {
+        body.windows(text.len()).any(|w| w == text.as_bytes())
+    }
+
+    fn assert_exported(head: &str, body: &[u8]) {
+        assert!(
+            head.starts_with("POST /api/default/v1/traces HTTP/1.1\r\n"),
+            "{head}"
+        );
+        assert!(
+            head.to_lowercase()
+                .contains("\r\nauthorization: basic dxnlcjpwdw=="),
+            "{head}"
+        );
+        assert!(head.contains("application/x-protobuf"), "{head}");
+        for sent in ["exported-span", "nightly", "keel-test"] {
+            assert!(contains(body, sent), "{sent} is missing");
+        }
+        assert!(!contains(body, EVENT), "an event left the process");
+        assert!(!contains(body, "debug-only-span"));
+    }
+
+    #[test]
+    fn spans_and_no_events_are_posted_with_the_authorization_header() {
+        let (address, request) = collector();
+        let base = format!("{address}/api/default");
+        let printed = run_child(
+            "sync",
+            &[
+                ("OTEL_EXPORTER_OTLP_ENDPOINT", &base),
+                (
+                    "OTEL_EXPORTER_OTLP_HEADERS",
+                    "authorization=Basic dXNlcjpwdw==",
+                ),
+            ],
+        );
+        let (head, body) = request.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_exported(&head, &body);
+        assert!(printed.contains("exporting=true"), "{printed}");
+        assert!(printed.contains(EVENT), "the log line is still written");
+    }
+
+    #[test]
+    fn export_works_in_a_tokio_runtime_whatever_rust_log_says() {
+        let (address, request) = collector();
+        let full = format!("{address}/api/default/v1/traces");
+        let printed = run_child(
+            "tokio",
+            &[
+                ("RUST_LOG", "error"),
+                ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", &full),
+                ("OTEL_EXPORTER_OTLP_TRACES_HEADERS", ""),
+                (
+                    "OTEL_EXPORTER_OTLP_HEADERS",
+                    "authorization=Basic%20dXNlcjpwdw==",
+                ),
+            ],
+        );
+        let (head, body) = request.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_exported(&head, &body);
+        assert!(!printed.contains(EVENT), "RUST_LOG filters the log lines");
+    }
+
+    #[test]
+    fn without_an_endpoint_it_is_init_and_starts_no_thread() {
+        for env in [
+            &[][..],
+            &[
+                ("OTEL_EXPORTER_OTLP_ENDPOINT", ""),
+                ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", ""),
+                ("OTEL_EXPORTER_OTLP_HEADERS", ""),
+            ],
+        ] {
+            let printed = run_child("off", env);
+            assert!(printed.contains("exporting=false"), "{printed}");
+            assert!(printed.contains(EVENT), "{printed}");
+            assert!(!printed.contains("OTLP"), "{printed}");
+        }
+    }
+
+    #[test]
+    fn a_bad_configuration_is_one_warning_without_the_values() {
+        let printed = run_child(
+            "off",
+            &[
+                ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1"),
+                ("OTEL_EXPORTER_OTLP_HEADERS", "Basic hunter2"),
+            ],
+        );
+        assert!(printed.contains("exporting=false"), "{printed}");
+        assert_eq!(printed.matches("OTLP span export is off").count(), 1);
+        assert!(!printed.contains("hunter2"), "{printed}");
+    }
+
+    #[test]
+    fn a_collector_that_is_down_never_fails_or_hangs_the_service() {
+        let started = Instant::now();
+        let printed = run_child(
+            "sync",
+            &[
+                // Port 1 on loopback refuses the connection.
+                ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1"),
+                ("OTEL_EXPORTER_OTLP_HEADERS", "authorization=hunter2"),
+            ],
+        );
+        assert!(started.elapsed() < Duration::from_secs(20));
+        assert!(printed.contains(EVENT), "{printed}");
+        assert!(
+            printed.contains("opentelemetry_sdk"),
+            "the operator sees the failed export: {printed}"
+        );
+        assert!(!printed.contains("hunter2"), "{printed}");
+    }
+}
+
 // shutdown
 
 #[tokio::test]

@@ -4,7 +4,7 @@
 //! | --- | --- | --- |
 //! | [`clock`] | always | `Clock` trait, `SystemClock`, settable `FixedClock` |
 //! | [`shutdown`] | `shutdown` | a future for ctrl-c and SIGTERM, a bounded drain |
-//! | [`telemetry`] | `telemetry` | tracing init, journald style, request ids |
+//! | [`telemetry`] | `telemetry` | tracing init, journald style, request ids; OTLP span export with `otlp` |
 //! | [`error`] | `axum` | the `{code, detail, fields}` error body, `Retry-After`, no leaked 500 detail |
 //! | [`health`] | `axum` | liveness and readiness responses |
 //! | [`guard`] | `axum` | CSRF / Origin check for unsafe methods, security response headers, `Host` allow-list |
