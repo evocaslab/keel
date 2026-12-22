@@ -11,7 +11,7 @@
 //! | [`config`] | always | `Secret`, `NAME` / `NAME_FILE` loading, deprecated-name fallback, URL validation |
 //! | [`fs`] | always | `atomic_write` (temp file, fsync, rename) |
 //! | [`http`] | `client` | a `reqwest` client with required timeouts, `strip_url` |
-//! | [`proxy_identity`] | `proxy-identity` | proxy identity types, `Provider` trait, header-stripping tower layer, Tailscale Serve |
+//! | [`proxy_identity`] | `proxy-identity` | proxy identity types, `Provider` trait, header-stripping tower layer, Tailscale Serve, Cloudflare Access (`cloudflare-access`) |
 //! | [`window`] | always | `FixedWindows`, counts per key in fixed time windows |
 //!
 //! Each practice of the org's `web-api` and `observability-and-incidents` pages is a test in `tests/practices.rs`.

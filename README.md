@@ -35,7 +35,7 @@ keel = { git = "https://github.com/evocaslab/keel", tag = "v0.7.0", package = "e
 From v0.6.0 the package is named `evocaslab-keel` (the import stays `keel`), so the line carries
 `package = "evocaslab-keel"`; up to v0.5.1 it is named `keel`.
 
-Features: `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing). `config`, `fs` and `window` need none.
+Features: `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing), `cloudflare-access` (proxy-identity, client, jsonwebtoken). `config`, `fs` and `window` need none.
 
 ## Use
 
@@ -53,7 +53,7 @@ Each web API behaviour the library promises is asserted by a test in `tests/prac
 | `http` | `client` | `client(&ClientConfig::new(connect, total))` with required timeouts, `keel/<version>` user agent, optional `no_proxy`; returns `Result`; `strip_url(error)` for logs |
 | `guard` | `axum` | `AllowedHosts` + `allowed_hosts` (`Host` allow-list, empty = any, case-insensitive, port compared unless `ignore_port`, 421 `host_not_allowed`), `CsrfGuard` + `csrf` (unsafe methods: Origin host = Host, `Sec-Fetch-Site`, optional required header, `allow_origins` for extra accepted origins behind a Host-rewriting proxy; 403 `csrf_rejected`), `SecurityHeaders` + `security_headers` (nosniff, frame DENY, referrer policy, CSP, optional HSTS; set only if absent) |
 | `window` | always | `FixedWindows::new(length, clock)`: `hit(key)` returns the count in the key's window (write the first N, say once that the rest are dropped), `within(key, limit)` refuses a full window with the time left; in memory, keys from a bounded set; not a client throttle |
-| `proxy_identity` | `proxy-identity` | `VerifiedProxyIdentity`, `Verdict::{Absent, Verified, Denied}`, `Provider`, `StripIdentityHeadersLayer` (drops all spoofable identity headers), `ProxyIdentityLayer`, `TailscaleServe` (loopback listener + loopback peer only); `matches()` is exact whole-address lowercase only |
+| `proxy_identity` | `proxy-identity` | `VerifiedProxyIdentity`, `Verdict::{Absent, Verified, Denied}`, `Provider`, `StripIdentityHeadersLayer` (drops all spoofable identity headers), `ProxyIdentityLayer`, `TailscaleServe` (loopback listener + loopback peer only), `CloudflareAccess` (feature `cloudflare-access`: Access JWT checked against the team JWKS, cached, refetch on unknown `kid` via `authenticate_async`; empty `sub` = `Service`; `CloudflareAccessConfig` empty `aud` = off); `matches()` is exact whole-address lowercase only |
 
 ### Span export (feature `otlp`)
 

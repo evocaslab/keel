@@ -83,8 +83,12 @@ flowchart TB
 ```
 
 Features and what they pull in: `shutdown` pulls `tokio`; `telemetry` pulls `tracing`, `tracing-subscriber`,
-`getrandom`; `otlp` implies `telemetry` and pulls the `opentelemetry` crates and `reqwest` (rustls, blocking); `axum` pulls `axum`, `serde`, `tracing`; `client` pulls `reqwest` (rustls); `proxy-identity` pulls
-`axum`, `tower`, `tracing`. No feature is on by default. Always available: `time` only.
+`getrandom`; `otlp` implies `telemetry` and pulls the `opentelemetry` crates and `reqwest` (rustls, blocking); `axum`
+pulls `axum`, `serde`, `tracing`; `client` pulls `reqwest` (rustls); `proxy-identity` pulls `axum`, `tower`,
+`tracing`; `cloudflare-access` pulls `proxy-identity`, `client`, `jsonwebtoken` (aws-lc-rs backend, already built for
+rustls), `serde`, `serde_json`; its one outbound call is the team's JWKS URL
+(`https://<team domain>/cdn-cgi/access/certs`), cached, refetched on an unknown `kid`. No feature is on by default.
+Always available: `time` only.
 
 ## Codemap
 
@@ -107,7 +111,7 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
 - `src/guard.rs` (`axum`): `CsrfGuard`, `SecurityHeaders`, `AllowedHosts` and their middleware. Builds on
   `error::ApiError`; knows no route or domain.
 - `src/http.rs` (`client`): `ClientConfig`, `client`, `strip_url`. Both timeouts are required; knows `reqwest` only.
-- `src/proxy_identity.rs` (`proxy-identity`): `VerifiedProxyIdentity`, `Verdict`, `Provider`, `StripIdentityHeadersLayer`, `ProxyIdentityLayer`, `TailscaleServe`. Strips spoofable proxy identity headers and verifies proxy-terminated identity; knows no session, user table or route policy.
+- `src/proxy_identity.rs` (`proxy-identity`): `VerifiedProxyIdentity`, `Verdict`, `Provider`, `StripIdentityHeadersLayer`, `ProxyIdentityLayer`, `TailscaleServe`, and with `cloudflare-access` (`src/proxy_identity/cloudflare.rs`) `CloudflareAccess`, `CloudflareAccessConfig`. Strips spoofable proxy identity headers and verifies proxy-terminated identity; knows no session, user table or route policy.
 
 ## Flows
 
