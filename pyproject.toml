@@ -19,22 +19,22 @@ dev = [
     # Primary static type checker (strict; also checks match/case exhaustiveness).
     "basedpyright>=1.37.4",
     # Fast (Rust) type checker for the edit loop (`just q-fast`); basedpyright stays the gate.
-    "ty>=1.2.0",
+    "ty>=1.4.0",
     # [typing]-[END]
     #
     # [testing]-[BEGIN]
     "pytest>=9.1.1",
     # Run the full suite on all CPU cores (`just q-check`).
-    "pytest-xdist>=3.8.0",
+    "pytest-xdist>=3.9.0",
     # Coverage of the full suite (`just q-check`).
     "pytest-cov>=7.1.0",
     # [testing]-[END]
     #
     # [linting]-[BEGIN]
     # Pre-commit runner
-    "prek>=0.6.0",
+    "prek>=0.6.1",
     # Main linter/formatter
-    "ruff>=0.17.6",
+    "ruff>=0.17.7",
     # [linting]-[END]
     #
     # [task]-[BEGIN]
