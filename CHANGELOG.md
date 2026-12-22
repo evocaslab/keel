@@ -6,6 +6,13 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+### Added
+
+- `proxy_identity::CloudflareAccess` (feature `cloudflare-access`): verifies the `Cf-Access-Jwt-Assertion` JWT (RS256,
+  `iss`, `aud`, `exp`, `nbf` against the injected `Clock`) with the team's JWKS, cached and refetched (throttled) on an
+  unknown `kid` through `authenticate_async`; an empty `sub` is `IdentityKind::Service` (subject = `common_name`);
+  `CloudflareAccessConfig` with empty `aud` / team domain = off. (B-261126-keel-proxy-identity-cloudflare)
+
 ## [0.7.0] - 2026-12-22
 
 ### Added

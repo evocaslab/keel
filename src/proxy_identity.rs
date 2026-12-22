@@ -18,6 +18,13 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
+#[cfg(feature = "cloudflare-access")]
+mod cloudflare;
+#[cfg(feature = "cloudflare-access")]
+pub use cloudflare::{
+    CF_ACCESS_JWT_ASSERTION, CloudflareAccess, CloudflareAccessConfig, HttpJwks, JwksSource,
+};
+
 use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, HeaderName, Request};
 use tower::{Layer, Service};
