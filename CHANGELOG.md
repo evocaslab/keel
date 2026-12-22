@@ -6,11 +6,19 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
-### Added
+### Changed
 
 - Licence layout: documentation is CC BY 4.0 (`LICENSES/`, `REUSE.toml`, `reuse lint` in the gate); the name is reserved
   (`TRADEMARKS.md`); contributions need a DCO sign-off (`CONTRIBUTING.md`).
 
+## [0.7.0] - 2026-12-22
+
+### Added
+
+- Feature `otlp` (implies `telemetry`): `telemetry::init_with_otlp(default_filter, service_name)` also exports spans
+  (level `INFO` and above, never log events) over OTLP/HTTP when `OTEL_EXPORTER_OTLP_ENDPOINT` or
+  `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set, and returns an `OtlpGuard` that sends the queued spans on drop.
+  Without an endpoint it behaves like `init`.
 - `proxy_identity` (feature `proxy-identity`): `VerifiedProxyIdentity`, `IdentityKind`, `Verdict`, `Provider` trait,
   `StripIdentityHeadersLayer`, `ProxyIdentityLayer`, and `TailscaleServe` (trusted only from a loopback peer on a
   loopback-only listener); `VerifiedProxyIdentity::matches` does exact whole-address lowercase matching without

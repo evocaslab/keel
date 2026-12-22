@@ -22,20 +22,20 @@ From [crates.io](https://crates.io/crates/evocaslab-keel), for versions publishe
 
 ```toml
 [dependencies]
-keel = { version = "0.6.1", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
+keel = { version = "0.7.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
 ```
 
 Or a git dependency pinned to a tag, never a branch (`Cargo.lock` records the commit):
 
 ```toml
 [dependencies]
-keel = { git = "https://github.com/evocaslab/keel", tag = "v0.6.1", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
+keel = { git = "https://github.com/evocaslab/keel", tag = "v0.7.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
 ```
 
 From v0.6.0 the package is named `evocaslab-keel` (the import stays `keel`), so the line carries
 `package = "evocaslab-keel"`; up to v0.5.1 it is named `keel`.
 
-Features: `shutdown` (tokio), `telemetry` (tracing), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing). `config`, `fs` and `window` need none.
+Features: `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing). `config`, `fs` and `window` need none.
 
 ## Use
 
@@ -45,7 +45,7 @@ Each web API behaviour the library promises is asserted by a test in `tests/prac
 | --- | --- | --- |
 | `clock` | always | `Clock` trait, `SystemClock`, settable `FixedClock` (inject it, never call the system time in logic) |
 | `shutdown` | `shutdown` | `signal()` completes on ctrl-c or SIGTERM; `drain(work, limit)` bounds the wait |
-| `telemetry` | `telemetry` | `init(default_filter)` (`RUST_LOG`, journald style without timestamps), `request_id` (safe client id or random), `request_id_from(x_request_id, traceparent)` (valid `X-Request-Id`, else W3C `traceparent` trace-id, else random) |
+| `telemetry` | `telemetry` | `init(default_filter)` (`RUST_LOG`, journald style without timestamps), `request_id` (safe client id or random), `request_id_from(x_request_id, traceparent)` (valid `X-Request-Id`, else W3C `traceparent` trace-id, else random); feature `otlp`: `init_with_otlp` (span export, below) |
 | `error` | `axum` | `ApiError` answers `{code, detail, fields?, request_id?}`, `with_request_id`, `Retry-After` on 429, a 500 logs its cause and leaks nothing |
 | `health` | `axum` | `liveness()` (no dependency touched), `readiness(&checks)` (503 and the check names, never the failure text) |
 | `config` | always | `Secret<T>` (Debug/Display print `Secret(..)`), `env_or_file(get, name, strict_perms)` (`NAME` or `NAME_FILE`, never both, trimmed), `first_set(get, names)` (deprecated-name fallback, returns the name used), `validated_url` (absolute http(s), no credentials/query/fragment); loaders take a lookup closure, no process env |
@@ -54,6 +54,35 @@ Each web API behaviour the library promises is asserted by a test in `tests/prac
 | `guard` | `axum` | `AllowedHosts` + `allowed_hosts` (`Host` allow-list, empty = any, case-insensitive, port compared unless `ignore_port`, 421 `host_not_allowed`), `CsrfGuard` + `csrf` (unsafe methods: Origin host = Host, `Sec-Fetch-Site`, optional required header, `allow_origins` for extra accepted origins behind a Host-rewriting proxy; 403 `csrf_rejected`), `SecurityHeaders` + `security_headers` (nosniff, frame DENY, referrer policy, CSP, optional HSTS; set only if absent) |
 | `window` | always | `FixedWindows::new(length, clock)`: `hit(key)` returns the count in the key's window (write the first N, say once that the rest are dropped), `within(key, limit)` refuses a full window with the time left; in memory, keys from a bounded set; not a client throttle |
 | `proxy_identity` | `proxy-identity` | `VerifiedProxyIdentity`, `Verdict::{Absent, Verified, Denied}`, `Provider`, `StripIdentityHeadersLayer` (drops all spoofable identity headers), `ProxyIdentityLayer`, `TailscaleServe` (loopback listener + loopback peer only); `matches()` is exact whole-address lowercase only |
+
+### Span export (feature `otlp`)
+
+`telemetry::init_with_otlp(default_filter, service_name)` does what `init` does and also sends tracing spans over
+OTLP/HTTP (protobuf). It is off until an endpoint is set. Hold the guard until `main` ends: its drop sends the queued
+spans and waits at most 5 seconds.
+
+```rust,ignore
+let _telemetry = keel::telemetry::init_with_otlp("info", "my-api")?; // not `let _ =`
+```
+
+For OpenObserve the endpoint is `<base>/api/<organization>` (keel appends `/v1/traces`) and the header is Basic
+authorization, the base64 of `email:password` or of the ingestion user and token:
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=http://openobserve:5080/api/default
+OTEL_EXPORTER_OTLP_HEADERS="authorization=Basic%20dXNlckBleGFtcGxlLmNvbTp0b2tlbg=="
+```
+
+`%20` is the space of `Basic xxx`. A literal space works too (`authorization=Basic dXNl...`), but then the value needs
+quotes in a shell or `.env` file that wants them; in a systemd unit write `Environment="OTEL_..=authorization=Basic xxx"`,
+or double the percent sign (`Basic%%20xxx`), which systemd otherwise reads as a specifier. Several headers are
+separated by commas. An empty value counts as unset. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` (the full URL, nothing
+appended) and `OTEL_EXPORTER_OTLP_TRACES_HEADERS` win over the general names.
+
+What leaves the process: spans of level `INFO` and above, whatever `RUST_LOG` says, never log events. Span names and
+span fields are sent, including the arguments `#[tracing::instrument]` records, so `skip` the ones that must stay.
+A bad endpoint or header is one warning and no export; a collector that is down or refuses is logged by the
+`opentelemetry_sdk` target and never fails the service.
 
 ```rust,ignore
 // guards: Router::new().layer(from_fn_with_state(SecurityHeaders::new(), guard::security_headers))
