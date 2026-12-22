@@ -6,6 +6,13 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+### Added
+
+- `proxy_identity::CloudflareAccess` (feature `cloudflare-access`): verifies the `Cf-Access-Jwt-Assertion` JWT (RS256,
+  `iss`, `aud`, `exp`, `nbf` against the injected `Clock`) with the team's JWKS, cached and refetched (throttled) on an
+  unknown `kid` through `authenticate_async`; an empty `sub` is `IdentityKind::Service` (subject = `common_name`);
+  `CloudflareAccessConfig` with empty `aud` / team domain = off. (B-261126-keel-proxy-identity-cloudflare)
+
 ## [0.7.0] - 2026-12-22
 
 ### Added
@@ -22,10 +29,6 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
   `StripIdentityHeadersLayer`, `ProxyIdentityLayer`, and `TailscaleServe` (trusted only from a loopback peer on a
   loopback-only listener); `VerifiedProxyIdentity::matches` does exact whole-address lowercase matching without
   stripping `+tag` or dots. (B-261126-keel-proxy-identity-core)
-- `proxy_identity::CloudflareAccess` (feature `cloudflare-access`): verifies the `Cf-Access-Jwt-Assertion` JWT (RS256,
-  `iss`, `aud`, `exp`, `nbf` against the injected `Clock`) with the team's JWKS, cached and refetched (throttled) on an
-  unknown `kid` through `authenticate_async`; an empty `sub` is `IdentityKind::Service` (subject = `common_name`);
-  `CloudflareAccessConfig` with empty `aud` / team domain = off. (B-261126-keel-proxy-identity-cloudflare)
 - `telemetry::request_id_from(x_request_id, traceparent)`: accepts a valid `X-Request-Id`, else the trace-id of a
   valid version-00 W3C `traceparent` header (32 lower-case hex digits, non-zero trace-id and parent-id), else a
   fresh random id. (B-261126-keel-request-id-trace-context)

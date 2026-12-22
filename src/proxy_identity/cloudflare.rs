@@ -205,10 +205,16 @@ impl CloudflareAccess {
     ///
     /// The fetch or parse failure text; the old cache is kept.
     pub async fn refresh(&self) -> Result<(), String> {
+        // Stamped before the fetch: a failing or slow certs URL is throttled too.
+        self.cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .last_fetch = Some(self.clock.unix_seconds());
         let keys = self.source.fetch().await?;
-        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        cache.keys = Some(keys);
-        cache.last_fetch = Some(self.clock.unix_seconds());
+        self.cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .keys = Some(keys);
         Ok(())
     }
 
@@ -736,6 +742,34 @@ mod tests {
         }
         // First call fetched (empty cache), the rest were throttled.
         assert_eq!(source.fetches.load(Ordering::SeqCst), 1);
+    }
+
+    struct FailingSource(AtomicUsize);
+
+    impl JwksSource for FailingSource {
+        fn fetch(&self) -> Pin<Box<dyn Future<Output = Result<JwkSet, String>> + Send + '_>> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Err("certs URL is down".to_owned()) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failing_certs_url_is_throttled_too() {
+        let source = Arc::new(FailingSource(AtomicUsize::new(0)));
+        let clock = clock();
+        let p = CloudflareAccess::with_source(&config(), source.clone()).with_clock(clock.clone());
+        let h = headers(&token(key_a(), "kid-a", &user_claims()));
+        let info = RequestInfo {
+            headers: &h,
+            peer: None,
+        };
+        for _ in 0..5 {
+            denied_with(&p.authenticate_async(&info).await, "unknown signing key");
+        }
+        assert_eq!(source.0.load(Ordering::SeqCst), 1);
+        clock.advance(time::Duration::seconds(61));
+        denied_with(&p.authenticate_async(&info).await, "certs URL is down");
+        assert_eq!(source.0.load(Ordering::SeqCst), 2);
     }
 
     #[test]
