@@ -18,8 +18,10 @@ each use case below names the module and the cargo feature that serves it. The a
 | bound what requests without a session can write | a flood fills neither the database nor the log | `window::FixedWindows` (always) |
 | verify proxy-terminated identity and strip spoofable headers | forged headers from untrusted peers are dropped | `proxy_identity` (`proxy-identity`) |
 
+| keep uploaded files behind one interface, checked before they are served | tests run in memory and production uses an S3-compatible store | `blob::BlobStore`, `MemoryStore`, `sweep_staging` (`blob`), `S3Store` (`blob-s3`) |
+
 ## Not a use case
 
-- Domain logic, storage, schemas or a web framework of its own: keel holds mechanisms only (see the README table
+- Domain logic, databases, schemas or a web framework of its own: keel holds mechanisms only (see the README table
   "Words inside the library and in callers").
 - Running on its own: keel has no binary, no service and no data.

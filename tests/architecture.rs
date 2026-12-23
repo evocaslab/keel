@@ -71,6 +71,7 @@ fn features_gate_the_optional_modules() {
         ("axum", "error"),
         ("axum", "guard"),
         ("axum", "health"),
+        ("blob", "blob"),
         ("client", "http"),
         ("ids", "ids"),
         ("proxy-identity", "proxy_identity"),

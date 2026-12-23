@@ -2,8 +2,8 @@
 
 The small mechanisms every Rust web service needs to run well: an injectable clock, graceful shutdown, secrets in
 config, atomic file writes, tracing setup, JSON errors, health routes, CSRF and security-header guards, an HTTP
-client with required timeouts, and fixed-window counters. No framework, storage or schema of its own. Part of
-[evocaslab](https://github.com/evocaslab).
+client with required timeouts, fixed-window counters and a blob store port for uploaded files. No framework,
+database or schema of its own. Part of [evocaslab](https://github.com/evocaslab).
 
 Status: beta. Releases are tagged, and while the version is `0.x` a minor release may break the API.
 
@@ -37,7 +37,7 @@ keel = { git = "https://github.com/evocaslab/keel", tag = "v0.7.0", package = "e
 From v0.6.0 the package is named `evocaslab-keel` (the import stays `keel`), so the line carries
 `package = "evocaslab-keel"`; up to v0.5.1 it is named `keel`.
 
-Features: `ids` (uuid), `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing), `cloudflare-access` (proxy-identity, client, jsonwebtoken). `config`, `fs` and `window` need none.
+Features: `blob` (async-trait, bytes, futures, sha2), `blob-s3` (blob, object_store), `testkit` (blob), `ids` (uuid), `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing), `cloudflare-access` (proxy-identity, client, jsonwebtoken). `config`, `fs` and `window` need none.
 
 ## Use
 
@@ -55,8 +55,30 @@ Each web API behaviour the library promises is asserted by a test in `tests/prac
 | `fs` | always | `atomic_write(path, bytes, Mode)`: temp file in the same folder (mode at creation), fsync, rename, folder fsync; temp removed on error; a symlink at the target is replaced, not followed |
 | `http` | `client` | `client(&ClientConfig::new(connect, total))` with required timeouts, `keel/<version>` user agent, optional `no_proxy`; returns `Result`; `strip_url(error)` for logs |
 | `guard` | `axum` | `AllowedHosts` + `allowed_hosts` (`Host` allow-list, empty = any, case-insensitive, port compared unless `ignore_port`, 421 `host_not_allowed`), `CsrfGuard` + `csrf` (unsafe methods: Origin host = Host, `Sec-Fetch-Site`, optional required header, `allow_origins` for extra accepted origins behind a Host-rewriting proxy; 403 `csrf_rejected`), `SecurityHeaders` + `security_headers` (nosniff, frame DENY, referrer policy, CSP, optional HSTS; set only if absent) |
+| `blob` | `blob` | `BlobStore` (put, copy, ranged get, head, delete, list, exists), `BlobKey`, `BlobDigest`, `ByteRange`, `capped`, `MemoryStore`, `sweep_staging`; `S3Store` (`blob-s3`), `testkit::contract` (`testkit`). Not in a released version yet |
 | `window` | always | `FixedWindows::new(length, clock)`: `hit(key)` returns the count in the key's window (write the first N, say once that the rest are dropped), `within(key, limit)` refuses a full window with the time left; in memory, keys from a bounded set; not a client throttle |
 | `proxy_identity` | `proxy-identity` | `VerifiedProxyIdentity`, `Verdict::{Absent, Verified, Denied}`, `Provider`, `StripIdentityHeadersLayer` (drops all spoofable identity headers), `ProxyIdentityLayer`, `TailscaleServe` (loopback listener + loopback peer only), `CloudflareAccess` (feature `cloudflare-access`: Access JWT checked against the team JWKS, cached, refetch on unknown `kid` via `authenticate_async`; empty `sub` = `Service`; `CloudflareAccessConfig` empty `aud` = off); `matches()` is exact whole-address lowercase only |
+
+### Uploaded files (feature `blob`)
+
+`blob::BlobStore` is where the bytes of uploaded files live; the service keeps owner, name, type and quota in its own
+database. A key is in one of three areas: `staging` (still arriving), `quarantine` (waiting for the service's checks),
+`published` (served). Published content is addressed by its sha256.
+
+```rust,ignore
+let staging = BlobKey::new(Area::Staging, &upload_id)?;
+let stored = store.put(&staging, capped(body, MAX_UPLOAD)).await?; // nothing is written past the cap
+// ... checks ...
+store.copy(&staging, &BlobKey::published(&stored.digest)).await?;
+store.delete(&staging).await?;
+```
+
+- `MemoryStore` is for tests. `S3Store` (feature `blob-s3`) takes an `S3Config`; give the bucket an
+  `AbortIncompleteMultipartUpload` lifecycle rule.
+- `sweep_staging(&store, &clock, Duration::DAY)` on a timer removes abandoned uploads.
+- An implementation of your own passes `blob::testkit::contract(&store).await` (feature `testkit`).
+- keel's S3 test runs when `KEEL_BLOB_S3_ENDPOINT` is set (bucket and keys: the head of `tests/blob.rs`), otherwise it
+  says `SKIPPED`.
 
 ### Span export (feature `otlp`)
 
@@ -134,6 +156,8 @@ not a domain: it knows no business concept, and the same word can mean more in a
 | `HttpUrl` | an absolute http(s) URL without credentials, query or fragment | a configured base URL of one external system |
 | host (`AllowedHosts`) | a `Host` header value compared as text | which public names the deployment answers to |
 | request id | 1 to 64 characters of `A-Z a-z 0-9 . _ -`, safe to log | the id a caller threads through its own logs and calls |
+| blob, `BlobKey` | bytes under a validated key in an area | a file a user uploaded, with an owner, a name and a type |
+| area (`staging`, `quarantine`, `published`) | a key prefix: arriving, waiting, safe to serve | which checks move a blob on, and who may read it |
 | key (`FixedWindows`) | any hashable value that is counted apart from others | what is being bounded: one kind of event, one record, everything at once |
 | window, limit | a stretch of time from a key's first call, and a count in it | how long and how many, chosen per use |
 | `VerifiedProxyIdentity` | a proxy-verified principal (`provider`, `kind`, `subject`, `email`, `name`) | which local account or role it maps to |
@@ -190,6 +214,7 @@ Generated from `needs.yaml` (`needs render`).
 | `gh` (tool) | develop, release | required | pull requests and issues and registry clones |
 | `tmux` (tool) | develop | optional | hosts the Claude Code sessions (just cc-1) |
 | `claude` (tool) | develop | optional | Claude Code is the agent that works in this repo |
+| `KEEL_BLOB_S3_ENDPOINT` (env) | test | optional | an S3-compatible server for the blob contract test |
 | `crates.io,static.crates.io,github.com` (network) | develop, test, ci, release | required | the first build fetches crates and the advisory db; releases push a tag |
 <!-- needs:end -->
 

@@ -23,7 +23,7 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
    never a branch: `keel = { git = "https://github.com/evocaslab/keel", tag = "vX.Y.Z", package = "evocaslab-keel" }`
    (the package is `evocaslab-keel` after v0.5.1, the import stays `keel`).
    Features: `shutdown` (tokio), `telemetry` (tracing), `axum` (error, health, guard), `client` (reqwest),
-   `proxy-identity` (axum, tower, tracing); `clock`, `config`, `fs` and `window` need none.
+   `proxy-identity` (axum, tower, tracing), `blob` (`blob-s3` for S3); `clock`, `config`, `fs` and `window` need none.
 2. Pick the module:
    - time: take a `&dyn keel::clock::Clock` (or a generic) and pass `SystemClock` in `main`, `FixedClock` in tests;
    - config: `config::env_or_file(get, "NAME", strict_perms)` returns a `Secret`; `validated_url` for a base URL;
@@ -39,6 +39,8 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
    - HTTP: `http::client(&ClientConfig::new(connect, total))`; log errors through `http::strip_url`;
    - write limits: `window::FixedWindows::new(length, clock)` bounds what unauthenticated traffic writes (`hit` for
      "record the first N", `within` for a refusal with the time left); it is not a per-client throttle.
+   - uploaded files: `blob::BlobStore` (`MemoryStore` in tests, `S3Store` with `blob-s3`), keys from
+     `BlobKey::new(area, id)` and `BlobKey::published(digest)`, bodies capped with `blob::capped`;
    - proxy identity: `proxy_identity::ProxyIdentityLayer` / `StripIdentityHeadersLayer` with `TailscaleServe` strips
      every spoofable identity header and verifies proxy-terminated identity only from a loopback peer on a loopback
      listener.

@@ -100,6 +100,28 @@ fn the_system_clock_moves_with_real_time() {
 
 // fixed windows
 
+mod blob_practices {
+    use keel::blob::{Area, BlobError, BlobKey, BlobStore, MemoryStore, bytes_stream, capped};
+
+    #[test]
+    fn a_key_cannot_leave_its_area() {
+        for name in ["../published/x", "a/../b", "/a", "a//b", "a\\b", ""] {
+            assert!(BlobKey::new(Area::Staging, name).is_err(), "{name:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_upload_over_the_cap_stores_nothing() {
+        let store = MemoryStore::new();
+        let key = BlobKey::new(Area::Staging, "upload").expect("key");
+        let put = store
+            .put(&key, capped(bytes_stream(&b"too long"[..]), 3))
+            .await;
+        assert!(matches!(put, Err(BlobError::TooLarge { max: 3 })));
+        assert!(!store.exists(&key).await.expect("exists"));
+    }
+}
+
 mod window_practices {
     use std::sync::Arc;
 

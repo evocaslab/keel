@@ -6,7 +6,7 @@ keel is a Rust library (a crate, delivered as a git tag and, once the release wo
 as `evocaslab-keel` on crates.io) with the basics every evocaslab web
 service needs: a testable clock, config loading, atomic file writes, graceful shutdown, tracing setup, the JSON error
 body, health responses, CSRF and security-header guards for axum, an HTTP client with required timeouts,
-fixed-window counters and sortable ids. It has no
+fixed-window counters, sortable ids and a blob store port for uploaded files. It has no
 process of its own: a service links it, and the "Words inside the library and in callers" table in the README says what
 keel never knows (domain words).
 
@@ -18,13 +18,14 @@ dashed outline), see the palette in the org's `architecture-diagrams` practice.
 ```mermaid
 flowchart LR
     accTitle: Context
-    accDescr: A browser user and the process manager reach a service that links keel. The service calls other HTTP services, writes log lines to a tracing sink, sends spans to an OpenTelemetry collector and writes files.
+    accDescr: A browser user and the process manager reach a service that links keel. The service calls other HTTP services, writes log lines to a tracing sink, sends spans to an OpenTelemetry collector, writes files and stores blobs in an S3-compatible object store.
     user(["Service user [person]"]) -->|"requests [HTTP]"| app["Service process with keel [Rust]"]
     pm{{"Process manager [systemd, Docker]"}} -->|"SIGTERM, ctrl-c [signal]"| app
     app -->|"calls [HTTPS, client feature]"| up["Upstream HTTP services [external]"]
     app -->|"log lines [stderr, journald]"| sink["Log sink [external]"]
     app -->|"atomic writes [files]"| disk[("Files on disk")]
     app -->|"spans [OTLP/HTTP, otlp feature]"| otel["Trace collector [external]"]
+    app -->|"blobs [S3 API, blob-s3 feature]"| s3[("S3-compatible store [external]")]
     classDef person fill:#F2E6ED,stroke:#A8558A,stroke-width:2px,color:#1B1F24
     classDef service fill:#D9EAF3,stroke:#0072B2,stroke-width:2px,color:#1B1F24
     classDef store fill:#E0ECE0,stroke:#2E7D32,stroke-width:2px,color:#1B1F24
@@ -34,7 +35,7 @@ flowchart LR
     class app service
     class pm trigger
     class up,sink,otel external
-    class disk store
+    class disk,s3 store
 ```
 
 ## Containers
@@ -61,6 +62,7 @@ flowchart TB
             axumgrp["error, health, guard [feature axum]"]
             httpc["http [feature client]"]
             proxyid["proxy_identity [feature proxy-identity]"]
+            blobmod["blob [features blob, blob-s3, testkit]"]
         end
         code --> core
         code --> gated
@@ -71,23 +73,26 @@ flowchart TB
     telemetry -->|"log lines"| sink["Log sink [external]"]
     telemetry -->|"spans [OTLP/HTTP]"| otel["Trace collector [external]"]
     fsmod -->|"rename"| disk[("Files on disk")]
+    blobmod -->|"blobs [S3 API]"| s3[("S3-compatible store [external]")]
     classDef person fill:#F2E6ED,stroke:#A8558A,stroke-width:2px,color:#1B1F24
     classDef service fill:#D9EAF3,stroke:#0072B2,stroke-width:2px,color:#1B1F24
     classDef store fill:#E0ECE0,stroke:#2E7D32,stroke-width:2px,color:#1B1F24
     classDef trigger fill:#F1E7D9,stroke:#A35F00,stroke-width:2px,color:#1B1F24
     classDef external fill:#E9E9E9,stroke:#6E6E6E,stroke-width:2px,color:#1B1F24,stroke-dasharray:5 3
-    class code,clock,config,fsmod,winmod,idsmod,shutdown,telemetry,axumgrp,httpc,proxyid service
+    class code,clock,config,fsmod,winmod,idsmod,shutdown,telemetry,axumgrp,httpc,proxyid,blobmod service
     class pm trigger
     class user person
     class up,sink,otel external
-    class disk store
+    class disk,s3 store
 ```
 
 Features and what they pull in: `ids` pulls `uuid`; `shutdown` pulls `tokio`; `telemetry` pulls `tracing`, `tracing-subscriber`,
 `getrandom`; `otlp` implies `telemetry` and pulls the `opentelemetry` crates and `reqwest` (rustls, blocking); `axum`
 pulls `axum`, `serde`, `tracing`; `client` pulls `reqwest` (rustls); `proxy-identity` pulls `axum`, `tower`,
 `tracing`; `cloudflare-access` pulls `proxy-identity`, `client`, `jsonwebtoken` (aws-lc-rs backend, already built for
-rustls), `serde`, `serde_json`; its one outbound call is the team's JWKS URL
+rustls), `serde`, `serde_json`; `blob` pulls `async-trait`, `bytes`, `futures-core`, `futures-util`, `sha2`;
+`blob-s3` implies `blob` and pulls `object_store` (`aws`); `testkit` implies `blob` and pulls nothing. The one outbound
+call of `cloudflare-access` is the team's JWKS URL
 (`https://<team domain>/cdn-cgi/access/certs`), cached, refetched on an unknown `kid`. No feature is on by default.
 Always available: `time` only.
 
@@ -102,6 +107,9 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
 - `src/fs.rs` (always): `atomic_write` and `Mode` (temp file, sync, rename). Knows `std` only.
 - `src/window.rs` (always): `FixedWindows`, counts per key in fixed time windows, in memory. Takes a `Clock`; does not
   know what a key stands for.
+- `src/blob.rs` and `src/blob/` (`blob`): `BlobStore`, `BlobKey`, `BlobDigest`, ranges and streams, `MemoryStore`,
+  `sweep_staging` (takes a `Clock`), `S3Store` (`blob-s3`), `testkit::contract` (`testkit`). Knows no owner, file
+  name, content type or quota.
 - `src/ids.rs` (`ids`): `new_id`, `parse_id`, `IdError`. `UUIDv7` only; knows no entity or table.
 - `src/shutdown.rs` (`shutdown`): `signal()` (ctrl-c, SIGTERM) and `drain()`. Knows `tokio`; not the server.
 - `src/telemetry.rs` (`telemetry`): `init`, `filter`, `Style`, request ids, and with `otlp` `init_with_otlp` and
@@ -123,7 +131,8 @@ module doc. The modules form no separate contexts, so there is no context map.
 
 ## State machines
 
-None: no module keeps a lifecycle. `FixedClock` holds one instant behind a `Mutex`, and `FixedWindows` a map of
+None: no module keeps a lifecycle (the areas of `blob` are key prefixes; the service's job moves a blob between
+them). `FixedClock` holds one instant behind a `Mutex`, and `FixedWindows` a map of
 counts: values, not state machines.
 
 ## Invariants

@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use keel::blob::{Area, BlobDigest, BlobKey, ByteRange, resolve_range};
 use keel::clock::{Clock, FixedClock};
 use keel::config::{Secret, env_or_file, first_set, validated_url};
 use keel::guard::AllowedHosts;
@@ -260,5 +261,39 @@ proptest! {
         prop_assert!(id.matches(&base.to_ascii_uppercase()));
         prop_assert!(!id.matches(&with_tag));
         prop_assert!(!id.matches(&with_dot));
+    }
+}
+
+proptest! {
+    #[test]
+    fn a_resolved_range_is_never_empty_and_stays_inside_the_blob(
+        first: u64, last: u64, size: u64, kind in 0..3_u8,
+    ) {
+        let range = match kind {
+            0 => ByteRange::From(first),
+            1 => ByteRange::Inclusive { first, last },
+            _ => ByteRange::Suffix(first),
+        };
+        if let Ok(got) = resolve_range(Some(range), size) {
+            prop_assert!(got.start < got.end && got.end <= size);
+        }
+    }
+
+    #[test]
+    fn an_accepted_key_reads_back_and_never_leaves_its_area(text in "\\PC{0,40}|[a-z./_]{0,40}") {
+        for area in Area::ALL {
+            if let Ok(key) = BlobKey::new(area, &text) {
+                prop_assert_eq!(key.area(), area);
+                prop_assert!(key.as_str().split('/').all(|s| !matches!(s, "" | "." | "..")));
+                prop_assert_eq!(&key.as_str().parse::<BlobKey>().expect("key"), &key);
+            }
+        }
+    }
+
+    #[test]
+    fn a_digest_reads_back_from_its_text(bytes: Vec<u8>) {
+        let digest = BlobDigest::of(&bytes);
+        prop_assert_eq!(digest.to_string().parse::<BlobDigest>().expect("digest"), digest);
+        prop_assert_eq!(BlobKey::published(&digest).area(), Area::Published);
     }
 }

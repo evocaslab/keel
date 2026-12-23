@@ -1,6 +1,6 @@
 # User stories: keel
 
-Reviewed against the code on 2026-12-20.
+Reviewed against the code on 2026-12-23.
 
 One entry per goal a service developer reaches with keel, the Given/When/Then lines that confirm it, and the test in
 `tests/practices.rs` that proves it. Status: `built` (every line names a test that exists), `partial`, `planned`, `gap`.
@@ -21,6 +21,7 @@ The short table of the same goals, with the module and cargo feature of each, is
 | US-9 | call another HTTP service with required timeouts    | service developer       | built  |
 | US-10 | bound what traffic without a session can write     | service developer       | built  |
 | US-11 | verify proxy-terminated identity and strip headers  | service developer       | built  |
+| US-12 | keep uploads behind one store, within their cap     | service developer       | built  |
 
 ## US-1: inject the current time
 
@@ -230,6 +231,24 @@ accept:
     test: tailscale_serve_drops_forged_headers_from_non_loopback_or_missing_peer
   - gwt: Given a VerifiedProxyIdentity, when matches() is called, then only an exact whole-address lowercase match succeeds.
     test: matches_is_exact_whole_address_lowercase_only
+proof:
+  cmd: cargo test --all-features
+```
+
+## US-12: keep uploads behind one store, within their cap
+
+```yaml
+schema: 1
+id: US-12
+actor: service developer
+goal: keep uploads behind one store, within their cap
+why: so that the store can change without the callers and an upload cannot fill the disk
+status: built
+accept:
+  - gwt: Given a name that would leave its area, when a key is built from it, then it is refused.
+    test: a_key_cannot_leave_its_area
+  - gwt: Given a body over its cap, when it is stored, then the put fails and nothing is stored.
+    test: an_upload_over_the_cap_stores_nothing
 proof:
   cmd: cargo test --all-features
 ```

@@ -14,10 +14,13 @@
 //! | [`proxy_identity`] | `proxy-identity` | proxy identity types, `Provider` trait, header-stripping tower layer, Tailscale Serve, Cloudflare Access (`cloudflare-access`) |
 //! | [`window`] | always | `FixedWindows`, counts per key in fixed time windows |
 //! | [`ids`] | `ids` | sortable `UUIDv7` ids: one generator, one parser |
+//! | [`blob`] | `blob` | `BlobStore` port for uploaded files, validated keys, byte ranges, `MemoryStore`, `S3Store` (`blob-s3`), contract test (`testkit`) |
 //!
 //! Each practice of the org's `web-api` and `observability-and-incidents` pages is a test in `tests/practices.rs`.
 #![deny(missing_docs)]
 
+#[cfg(feature = "blob")]
+pub mod blob;
 pub mod clock;
 pub mod config;
 #[cfg(feature = "axum")]

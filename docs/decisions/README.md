@@ -8,3 +8,4 @@ Decisions that are costly to reverse or easy to forget the reason for. One file 
 A decision is never edited away: a later one supersedes it and says so.
 
 - [D-261130-prefixed-package-name](D-261130-prefixed-package-name.md): package `evocaslab-keel`, import name `keel`.
+- [D-261223-blob-store](D-261223-blob-store.md): the blob store is a keel feature, S3 behind a second one.
