@@ -2,6 +2,7 @@
 # Every CI job runs on a GitHub-hosted runner: keel is public, so no pull request runs on a self-hosted one.
 # Reviewed 2026-12-22 after the release kit pin moved to 196a2d5 (rust-lib-release.yml itself unchanged): no tier or step changed.
 # Reviewed 2026-12-23: T0 gained the `dossier reachable` and `dossier registry` hooks.
+# Reviewed 2026-12-23: the `backlog` file hook went with the copied scripts; no tier changed.
 format: atlas/0
 workspace: dev-flow
 title: "keel dev flow: tiers and checks"
