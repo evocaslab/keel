@@ -44,7 +44,8 @@ fn the_environment_is_read_only_in_telemetry_init() {
             .iter()
             .filter(|l| l.contains("env::var") || l.contains("env::args"))
             .count();
-        let expected = if name == "telemetry.rs" { 2 } else { 0 };
+        // One private helper in `telemetry`, used by `init` and `init_with_otlp`.
+        let expected = usize::from(name == "telemetry.rs");
         assert_eq!(
             reads, expected,
             "src/{name} reads the environment {reads} times"
@@ -71,6 +72,7 @@ fn features_gate_the_optional_modules() {
         ("axum", "guard"),
         ("axum", "health"),
         ("client", "http"),
+        ("ids", "ids"),
         ("proxy-identity", "proxy_identity"),
         ("shutdown", "shutdown"),
         ("telemetry", "telemetry"),

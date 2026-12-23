@@ -8,6 +8,7 @@ use std::sync::Arc;
 use keel::clock::{Clock, FixedClock};
 use keel::config::{Secret, env_or_file, first_set, validated_url};
 use keel::guard::AllowedHosts;
+use keel::ids::{Uuid, parse_id};
 use keel::proxy_identity::{IdentityKind, VerifiedProxyIdentity};
 use keel::telemetry::{REQUEST_ID_MAX, request_id, request_id_from};
 use keel::window::FixedWindows;
@@ -71,6 +72,23 @@ proptest! {
                 Err(slot.0 + length - now)
             };
             prop_assert_eq!(limited.within(key, limit), expected);
+        }
+    }
+
+    #[test]
+    fn every_version_7_uuid_reads_back_from_its_text(bits in any::<u128>()) {
+        // Set the version nibble to 7 and the variant bits to `10`; the other 122 bits are free.
+        let v7 = (bits & !(0xF_u128 << 76) & !(0b11_u128 << 62)) | (0x7_u128 << 76) | (0b10_u128 << 62);
+        let id = Uuid::from_u128(v7);
+        prop_assert_eq!(parse_id(&id.to_string()), Ok(id));
+    }
+
+    #[test]
+    fn parse_id_never_panics_and_accepts_only_its_own_spelling(
+        text in proptest::string::string_regex("[0-9a-fA-F{}g:é -]{34,38}").expect("valid regex"),
+    ) {
+        if let Ok(id) = parse_id(&text) {
+            prop_assert_eq!(id.to_string(), text.to_ascii_lowercase());
         }
     }
 

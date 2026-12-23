@@ -31,6 +31,8 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
    - files: `fs::atomic_write(path, bytes, Mode)` instead of `std::fs::write` for anything a reader may see half written;
    - shutdown: serve with `shutdown::signal()` and bound the wait with `shutdown::drain(work, limit)`;
    - logs: `telemetry::init(default_filter)` once in `main`; `request_id` for a safe id;
+   - traces (feature `otlp`): `telemetry::init_with_otlp(default_filter, service_name)` instead, and keep the guard
+     until `main` ends; off without `OTEL_EXPORTER_OTLP_ENDPOINT`; span fields are exported, log events are not;
    - errors: return `error::ApiError` from handlers (`{code, detail, fields}`); a 500 logs its cause and leaks nothing;
    - health: `health::liveness()` touches no dependency; `health::readiness(&checks)` returns 503 with check names only;
    - guards: layer `guard::allowed_hosts`, `guard::csrf` and `guard::security_headers` with their config structs;
