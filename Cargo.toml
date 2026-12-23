@@ -10,9 +10,10 @@ rust-version = "1.100"
 description = "evocaslab keel: the service basics: clock, shutdown, tracing init, error body, health"
 repository = "https://github.com/evocaslab/keel"
 license = "MIT OR Apache-2.0"
-readme = "README.md"
+# Generated from README.md with absolute links (`dossier registry --write`).
+readme = "README.registry.md"
 # The crate on the registry carries the library and its texts, not the repo tooling.
-include = ["/src", "/README.md", "/CHANGELOG.md", "/SECURITY.md", "/LICENSE*"]
+include = ["/src", "/README.registry.md", "/CHANGELOG.md", "/SECURITY.md", "/LICENSE*"]
 
 [lib]
 name = "keel"

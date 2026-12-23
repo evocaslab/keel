@@ -104,6 +104,17 @@ repos:
     -   id: ruff-format
         # Run the formatter.
 
+-   repo: https://github.com/evocaslab/dossier
+    # README links reach every dossier part, and the generated crates.io readme is current (README "Develop").
+    rev: 5e5e867929dd35df14f7c1c9513810d527a18dbe  # frozen: v0.5.0
+    hooks:
+    -   id: dossier
+        alias: dossier-reachable
+        args: [reachable]
+    -   id: dossier
+        alias: dossier-registry
+        args: [registry]
+
 -   repo: local
     # Hooks with local scripts.
     hooks:

@@ -99,26 +99,27 @@ clock.advance(time::Duration::seconds(30));
 assert_eq!(clock.unix_seconds(), 30);
 ```
 
-More in `cargo doc --open`. Who uses which module, and why: [docs/use-cases.md](https://github.com/evocaslab/keel/blob/main/docs/use-cases.md); each goal with
-its test: [docs/user-stories.md](https://github.com/evocaslab/keel/blob/main/docs/user-stories.md); decisions: [docs/decisions/](https://github.com/evocaslab/keel/blob/main/docs/decisions/README.md).
+More in `cargo doc --open`. Who uses which module, and why: [docs/use-cases.md](docs/use-cases.md); each goal with
+its test: [docs/user-stories.md](docs/user-stories.md); decisions: [docs/decisions/](docs/decisions/README.md).
 
 ## Docs map
 
-- [WHY.md](https://github.com/evocaslab/keel/blob/main/WHY.md): why keel and not a framework or a copy.
-- [ARCHITECTURE.md](https://github.com/evocaslab/keel/blob/main/ARCHITECTURE.md): modules, features and boundaries.
-- [docs/use-cases.md](https://github.com/evocaslab/keel/blob/main/docs/use-cases.md), [docs/user-stories.md](https://github.com/evocaslab/keel/blob/main/docs/user-stories.md): who uses what, and the tests.
-- [docs/decisions/](https://github.com/evocaslab/keel/blob/main/docs/decisions/README.md): decision records.
-- [CHANGELOG.md](https://github.com/evocaslab/keel/blob/main/CHANGELOG.md): changes between versions.
-- [SECURITY.md](https://github.com/evocaslab/keel/blob/main/SECURITY.md): supported versions and private vulnerability reporting.
-- [CONTRIBUTING.md](https://github.com/evocaslab/keel/blob/main/CONTRIBUTING.md): how to contribute.
+- [WHY.md](WHY.md): why keel and not a framework or a copy.
+- [ARCHITECTURE.md](ARCHITECTURE.md): modules, features and boundaries.
+- [docs/use-cases.md](docs/use-cases.md), [docs/user-stories.md](docs/user-stories.md): who uses what, and the tests.
+- [docs/decisions/](docs/decisions/README.md): decision records.
+- [CHANGELOG.md](CHANGELOG.md): changes between versions.
+- [SECURITY.md](SECURITY.md): supported versions and private vulnerability reporting.
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute.
+- [docs/brand.md](docs/brand.md): name, tagline and look.
 
 ## Use with AI agents
 
-The repo ships one agent skill, [skills/keel/SKILL.md](https://github.com/evocaslab/keel/blob/main/skills/keel/SKILL.md): when an agent should reach for a keel
+The repo ships one agent skill, [skills/keel/SKILL.md](skills/keel/SKILL.md): when an agent should reach for a keel
 module instead of writing its own, how to add the dependency pinned to a tag, and which module covers what. It runs
 no scripts and fetches nothing. Copy the `skills/keel` folder into your agent's skills directory (for Claude Code,
 `.claude/skills/`) to use it. keel has no CLI; the API contract is the rustdoc (`cargo doc --open`) and
-[CHANGELOG.md](https://github.com/evocaslab/keel/blob/main/CHANGELOG.md). This repo's own rules for agents are in [AGENTS.md](https://github.com/evocaslab/keel/blob/main/AGENTS.md).
+[CHANGELOG.md](CHANGELOG.md). This repo's own rules for agents are in [AGENTS.md](AGENTS.md).
 
 ## Words inside the library and in callers
 
@@ -145,7 +146,7 @@ this is one crate with feature flags, and a word that needs caller meaning stays
 
 1. Change `version` (crates.io) or `tag = "vX.Y.Z"` (git) in the consumer's `Cargo.toml`, run `cargo update -p evocaslab-keel` (`-p keel` for
    v0.5.1 and older).
-2. Read [CHANGELOG.md](https://github.com/evocaslab/keel/blob/main/CHANGELOG.md) between the two tags, the __Migration__ lines first.
+2. Read [CHANGELOG.md](CHANGELOG.md) between the two tags, the __Migration__ lines first.
 3. Run the consumer's gate and its compatibility test; if red, stay on the old tag and file an item.
 
 A fix needed in the library is a branch here and a new patch release, never a `[patch]` in the consumer.
@@ -157,6 +158,13 @@ just setup-all   # tools, hooks (needs rustup; cargo-deny, cargo-semver-checks v
 just q-fast      # edit loop
 just q-check     # full gate: fmt, clippy -D warnings, doc, tests, cargo-deny, script checks
 just release 0.3.0        # on a clean main with a green gate: tag v0.3.0 (add `push` to push it)
+```
+
+crates.io shows `README.registry.md`, a generated copy of this file with absolute links to the tag of the current
+version. After a README or version change, rewrite it (the gate's `dossier` hooks fail until then):
+
+```bash
+uvx --from evocaslab-dossier==0.5.0 dossier registry --write
 ```
 
 CI: `.github/workflows/check.yml` runs `just q-check` on every push to `main` and every pull request;
@@ -198,13 +206,13 @@ Generated from `needs.yaml` (`needs render`).
 Most of this code and documentation is written by AI coding agents (Claude Code and others) under the maintainer's
 direction. Changes pass the repository's automated checks before they land: tests, lints, secret and dependency scans.
 Not every line is reviewed by a person. The working rules are in
-[AGENTS.md](https://github.com/evocaslab/keel/blob/main/AGENTS.md).
+[AGENTS.md](AGENTS.md).
 
 ## License
 
-Licensed under either of the Apache License 2.0 ([LICENSE-APACHE](https://github.com/evocaslab/keel/blob/main/LICENSE-APACHE)) or the MIT license
-([LICENSE-MIT](https://github.com/evocaslab/keel/blob/main/LICENSE-MIT)), at your option (SPDX: `MIT OR Apache-2.0`). Documentation: CC BY 4.0. The name is not licensed; see
-[TRADEMARKS.md](https://github.com/evocaslab/keel/blob/main/TRADEMARKS.md). Contributions: [CONTRIBUTING.md](https://github.com/evocaslab/keel/blob/main/CONTRIBUTING.md) (DCO sign-off, no CLA).
+Licensed under either of the Apache License 2.0 ([LICENSE-APACHE](LICENSE-APACHE)) or the MIT license
+([LICENSE-MIT](LICENSE-MIT)), at your option (SPDX: `MIT OR Apache-2.0`). Documentation: CC BY 4.0. The name is not licensed; see
+[TRADEMARKS.md](TRADEMARKS.md). Contributions: [CONTRIBUTING.md](CONTRIBUTING.md) (DCO sign-off, no CLA).
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as
 defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
