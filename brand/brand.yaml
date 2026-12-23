@@ -24,7 +24,7 @@ roles:
   muted:          {light: "#4A5A53", dark: "#A8B8B1", meaning: {en: Secondary text}}
   primary:        {light: "#0A6B4A", dark: "#4FD1A5", meaning: {en: "The one accent: links, buttons"}}
   on-primary:     {light: "#FFFFFF", dark: "#08201A", meaning: {en: Text on the accent}}
-  glass:          {light: "#0E7490", dark: "#67D4EE", meaning: {en: Secondary accent, decorative}}
+  glass:          {light: "#0E7490", dark: "#67D4EE", meaning: {en: "Secondary accent, decorative"}}
   focus:          {light: "#13201B", dark: "#E6EFEB", meaning: {en: Keyboard focus ring}}
 
 pairs:
