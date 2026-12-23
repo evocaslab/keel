@@ -40,6 +40,8 @@ is feature `testkit`. keel does not split.
 - No filesystem store yet, although the practice names it as the first one a small service wants: added when a
   consumer asks, against the same contract.
 - `S3Store::copy` is one server-side copy, so S3's 5 GiB limit of that call applies.
+- `object_store` depends on `chrono`, which RustSec lists as unmaintained (`RUSTSEC-2026-0543`, not a vulnerability),
+  so `cargo deny` reports it until a reviewed exception is recorded in `deny.toml` or another S3 client is chosen.
 
 ## Confirmation
 

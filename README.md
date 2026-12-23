@@ -55,7 +55,7 @@ Each web API behaviour the library promises is asserted by a test in `tests/prac
 | `fs` | always | `atomic_write(path, bytes, Mode)`: temp file in the same folder (mode at creation), fsync, rename, folder fsync; temp removed on error; a symlink at the target is replaced, not followed |
 | `http` | `client` | `client(&ClientConfig::new(connect, total))` with required timeouts, `keel/<version>` user agent, optional `no_proxy`; returns `Result`; `strip_url(error)` for logs |
 | `guard` | `axum` | `AllowedHosts` + `allowed_hosts` (`Host` allow-list, empty = any, case-insensitive, port compared unless `ignore_port`, 421 `host_not_allowed`), `CsrfGuard` + `csrf` (unsafe methods: Origin host = Host, `Sec-Fetch-Site`, optional required header, `allow_origins` for extra accepted origins behind a Host-rewriting proxy; 403 `csrf_rejected`), `SecurityHeaders` + `security_headers` (nosniff, frame DENY, referrer policy, CSP, optional HSTS; set only if absent) |
-| `blob` | `blob` | `BlobStore` (put, copy, ranged get, head, delete, list, exists), `BlobKey`, `BlobDigest`, `ByteRange`, `capped`, `MemoryStore`, `sweep_staging`; `S3Store` (`blob-s3`), `testkit::contract` (`testkit`). Not in a released version yet |
+| `blob` | `blob` | `BlobStore` (put, copy, ranged get, head, delete, list, exists), `BlobKey`, `BlobDigest`, `ByteRange`, `capped`, `MemoryStore`, `sweep_staging`; `S3Store` (`blob-s3`), `testkit::contract` (`testkit`), `backup` (manifest export and import), `media` (magic-byte type, image metadata strip). Not in a released version yet |
 | `window` | always | `FixedWindows::new(length, clock)`: `hit(key)` returns the count in the key's window (write the first N, say once that the rest are dropped), `within(key, limit)` refuses a full window with the time left; in memory, keys from a bounded set; not a client throttle |
 | `proxy_identity` | `proxy-identity` | `VerifiedProxyIdentity`, `Verdict::{Absent, Verified, Denied}`, `Provider`, `StripIdentityHeadersLayer` (drops all spoofable identity headers), `ProxyIdentityLayer`, `TailscaleServe` (loopback listener + loopback peer only), `CloudflareAccess` (feature `cloudflare-access`: Access JWT checked against the team JWKS, cached, refetch on unknown `kid` via `authenticate_async`; empty `sub` = `Service`; `CloudflareAccessConfig` empty `aud` = off); `matches()` is exact whole-address lowercase only |
 
@@ -77,6 +77,10 @@ store.delete(&staging).await?;
   `AbortIncompleteMultipartUpload` lifecycle rule.
 - `sweep_staging(&store, &clock, Duration::DAY)` on a timer removes abandoned uploads.
 - An implementation of your own passes `blob::testkit::contract(&store).await` (feature `testkit`).
+- `blob::backup::export(&store, &Area::ALL, dir)` writes `blobs/<sha256>` and a `manifest`; `import(&store, dir)` puts
+  them back and refuses a damaged blob; `Manifest::missing(row_keys)` names rows the export does not cover.
+- `blob::media::sniff` reads a type from magic bytes; `strip_image_metadata(bytes, ImageCaps { .. })` rewrites a JPEG,
+  PNG or WebP without EXIF, XMP or text (the orientation stays), within your byte and pixel caps.
 - keel's S3 test runs when `KEEL_BLOB_S3_ENDPOINT` is set (bucket and keys: the head of `tests/blob.rs`), otherwise it
   says `SKIPPED`.
 

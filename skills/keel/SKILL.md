@@ -40,7 +40,8 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
    - write limits: `window::FixedWindows::new(length, clock)` bounds what unauthenticated traffic writes (`hit` for
      "record the first N", `within` for a refusal with the time left); it is not a per-client throttle.
    - uploaded files: `blob::BlobStore` (`MemoryStore` in tests, `S3Store` with `blob-s3`), keys from
-     `BlobKey::new(area, id)` and `BlobKey::published(digest)`, bodies capped with `blob::capped`;
+     `BlobKey::new(area, id)` and `BlobKey::published(digest)`, bodies capped with `blob::capped`; type from magic
+     bytes with `blob::media::sniff`, images cleaned with `strip_image_metadata`, backups with `blob::backup`;
    - proxy identity: `proxy_identity::ProxyIdentityLayer` / `StripIdentityHeadersLayer` with `TailscaleServe` strips
      every spoofable identity header and verifies proxy-terminated identity only from a loopback peer on a loopback
      listener.

@@ -13,6 +13,8 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
   `resolve_range`, stream helpers (`capped`, `collect`), `MemoryStore` and `sweep_staging`. Feature `blob-s3`:
   `S3Store` for S3-compatible stores (multipart over 5 MiB). Feature `testkit`: `blob::testkit::contract`.
   (B-261127-keel-blob-store)
+- `blob::backup` (export to a folder with a sha256 manifest, checked import, `Manifest::missing`) and `blob::media`
+  (`sniff`, `strip_image_metadata` for JPEG, PNG and WebP with byte and pixel caps). (B-261127-keel-blob-store)
 - Feature `ids`: `ids::new_id` (`UUIDv7`, increasing within a process) and `ids::parse_id` (the hyphenated form of a
   version 7 UUID only), with `ids::Uuid` re-exported.
 - `proxy_identity::CloudflareAccess` (feature `cloudflare-access`): verifies the `Cf-Access-Jwt-Assertion` JWT (RS256,

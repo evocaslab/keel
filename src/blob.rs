@@ -8,6 +8,8 @@
 //! - [`MemoryStore`] for tests and development; `S3Store` with feature `blob-s3`.
 //! - [`sweep_staging`] removes uploads that never finished.
 //! - `testkit::contract` (feature `testkit`) is the behaviour every implementation must pass.
+//! - [`backup`]: export to a folder with a manifest of digests, import it back, check that every row is covered.
+//! - [`media`]: the type of an upload from its first bytes, and images without their metadata.
 //!
 //! The store knows no owner, file name, content type or quota: those belong to the caller's database row. Cap the
 //! size of an upload with [`capped`] before [`BlobStore::put`].
@@ -41,6 +43,8 @@ use futures_util::{StreamExt, stream};
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
+pub mod backup;
+pub mod media;
 mod memory;
 #[cfg(feature = "blob-s3")]
 mod s3;
@@ -76,6 +80,10 @@ pub enum BlobError {
         /// The cap in bytes.
         max: u64,
     },
+    /// A backup's copy of this blob is not what its manifest says.
+    Corrupt(BlobKey),
+    /// The text is not a backup manifest; the reason is safe to show.
+    InvalidManifest(&'static str),
     /// The store, or the source of a body, failed.
     Backend(Box<dyn std::error::Error + Send + Sync>),
 }
@@ -90,6 +98,8 @@ impl fmt::Display for BlobError {
                 write!(f, "range not satisfiable for a blob of {size} bytes")
             }
             Self::TooLarge { max } => write!(f, "larger than {max} bytes"),
+            Self::Corrupt(key) => write!(f, "the backup of {key} is damaged"),
+            Self::InvalidManifest(reason) => write!(f, "invalid manifest: {reason}"),
             Self::Backend(cause) => write!(f, "blob store: {cause}"),
         }
     }

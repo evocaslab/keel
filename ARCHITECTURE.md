@@ -109,7 +109,8 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
   know what a key stands for.
 - `src/blob.rs` and `src/blob/` (`blob`): `BlobStore`, `BlobKey`, `BlobDigest`, ranges and streams, `MemoryStore`,
   `sweep_staging` (takes a `Clock`), `S3Store` (`blob-s3`), `testkit::contract` (`testkit`). Knows no owner, file
-  name, content type or quota.
+  name, content type or quota. `backup` (manifest export and import, blocking file I/O) and `media` (magic bytes,
+  image metadata strip; pure, caps passed in).
 - `src/ids.rs` (`ids`): `new_id`, `parse_id`, `IdError`. `UUIDv7` only; knows no entity or table.
 - `src/shutdown.rs` (`shutdown`): `signal()` (ctrl-c, SIGTERM) and `drain()`. Knows `tokio`; not the server.
 - `src/telemetry.rs` (`telemetry`): `init`, `filter`, `Style`, request ids, and with `otlp` `init_with_otlp` and
