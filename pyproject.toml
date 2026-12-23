@@ -55,6 +55,8 @@ dev = [
 addopts = "--strict-markers --strict-config"
 # Package tests, plus tests of the repo scripts (scripts/) in tests/.
 testpaths = ["packages/*/tests", "tests"]
+# Tests import the repo scripts (scripts/docs) as modules.
+pythonpath = ["scripts/docs"]
 # An xfail that passes is a failure: no stale expected failures.
 xfail_strict = true
 # Warnings are errors; ignore a third-party one only by exact message and module, with a reason.
@@ -172,6 +174,7 @@ runtime-evaluated-decorators = [
 ]
 
 [tool.basedpyright]
+extraPaths = ["scripts/docs"]
 # Rules: Use all in "error" level.
 #   Please change non-critical rules to "warning" or disable them explicitly below.
 typeCheckingMode = "all"
