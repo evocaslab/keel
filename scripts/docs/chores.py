@@ -74,7 +74,7 @@ def load(path: Path) -> tuple[list[Chore], list[str]]:
 def last_runs(repo: Path) -> dict[str, dt.date]:
     """Map each chore id to the committer date of its newest `Chore:` trailer reachable from HEAD."""
     result = subprocess.run(  # noqa: S603 - fixed git command, no shell
-        ["git", "-C", str(repo), "log", "--format=%x1e%cs%x09%B"],  # noqa: S607
+        ["git", "-C", str(repo), "-c", "core.fsmonitor=false", "log", "--format=%x1e%cs%x09%B"],  # noqa: S607
         capture_output=True,
         text=True,
         check=True,

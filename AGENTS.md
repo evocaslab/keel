@@ -118,7 +118,7 @@ This file holds only what is specific to this repo; it wins where the two differ
 Opt in later, once the suite takes minutes or there is browser e2e (not shipped here, the reasoning is in
 [HQ quality-gate](https://github.com/evocaslab/hq/blob/main/practices/quality-gate.md)): a heavy-check lock so
 parallel agent sessions run one full suite per machine (`heavy-lock.sh`, `q-lock`, `GATE_PRIORITY=land` for a
-landing run), and a `docs/FLAKY_TESTS.md` table for tests that pass on retry
+landing run), and a flaky-tests table for tests that pass on retry
 ([HQ testing](https://github.com/evocaslab/hq/blob/main/practices/testing.md#flaky_tests-doc)).
 
 ## Git flow
@@ -192,7 +192,7 @@ from the text above, this section wins.
 - Releases: only `just release <version>` from a green `main` (tag = `Cargo.toml` version, CHANGELOG section,
   `cargo-semver-checks`). Tags are never moved or deleted; a bad release is superseded by the next patch.
 - Version stamp: none, on purpose. A library is not a running build: consumers pin it by git tag (`v<Cargo.toml version>`,
-  visible in their `Cargo.lock`), and `just repos-versions` compares that tag with the code. Release after each batch of
+  visible in their `Cargo.lock`), and HQ's `repos-versions` report compares that tag with the code. Release after each batch of
   user-visible changes so the tag does not lag `main`.
 - Dependencies: `cargo deny check` is a gate stage (`deny.toml`); keep the dependency list short, a library's
   dependencies become every consumer's.
@@ -201,7 +201,7 @@ from the text above, this section wins.
   gets a characterization test first. A real smell the change does not need becomes a backlog item, not a drive-by edit.
 - TDD ([HQ tdd](https://github.com/evocaslab/hq/blob/main/practices/tdd.md)): an item's Done-when lines are the test
   list; a new pure public function gets a property test in `tests/properties.rs` (no new test dependency without review,
-  see `docs/backlog/B-261110-proptest-for-properties.md`).
+  see backlog item `B-261110-proptest-for-properties`).
 - Boundaries ([HQ service-boundaries](https://github.com/evocaslab/hq/blob/main/practices/service-boundaries.md)): keel
   holds mechanisms, never a domain concept; a word that needs a caller's meaning is a parameter, and the README table
   "Words inside the library and in callers" is updated with any new public term. Do not split the crate.

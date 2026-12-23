@@ -275,6 +275,7 @@ mod otlp {
         fn a_bad_value_is_refused_without_repeating_it() {
             for (endpoint, headers) in [
                 ("o2:5080", ""),
+                // omma:ignore[rust-secret-literal] made-up value: the test asserts a URL with a password is refused
                 ("http://user:hunter2@o2", ""),
                 ("http://o2", "Basic hunter2"),
                 ("http://o2", "authorization="),

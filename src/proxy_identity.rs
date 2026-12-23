@@ -449,7 +449,10 @@ mod tests {
     #[test]
     fn tailscale_serve_requires_loopback_listener_and_loopback_peer() {
         let mut headers = HeaderMap::new();
-        headers.insert(TAILSCALE_USER_LOGIN, HeaderValue::from_static("a@b.com"));
+        headers.insert(
+            TAILSCALE_USER_LOGIN,
+            HeaderValue::from_static("a@example.com"),
+        );
 
         let loopback_listener = TailscaleServe::from_listen_addr("127.0.0.1:8080".parse().unwrap());
         let any_listener = TailscaleServe::from_listen_addr("0.0.0.0:8080".parse().unwrap());
