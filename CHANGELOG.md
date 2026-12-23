@@ -15,6 +15,11 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
   unknown `kid` through `authenticate_async`; an empty `sub` is `IdentityKind::Service` (subject = `common_name`);
   `CloudflareAccessConfig` with empty `aud` / team domain = off. (B-261126-keel-proxy-identity-cloudflare)
 
+### Fixed
+
+- `proxy_identity::VerifiedProxyIdentity::matches` folds ASCII case only: a non-ASCII look-alike (U+212A, the Kelvin
+  sign, for `k`) no longer matches. (B-261220-keel-proxy-identity-followups)
+
 ## [0.7.0] - 2026-12-22
 
 ### Added
