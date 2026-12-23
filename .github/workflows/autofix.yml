@@ -1,0 +1,136 @@
+# Commits formatter changes to a pull request branch of this repo (HQ docs/design/ci-autofix.md). Fork pull requests
+# stay check-only. `fix` runs the fixers with a read-only token; `commit` holds the write token and runs no hook and no
+# repo code, it only applies the patch. A commit pushed with GITHUB_TOKEN starts no run by itself, so `autofix-gate`
+# runs the gate (check.yml, read-only) on the new commit merged with the base branch and `publish`, which runs no repo
+# code, reports its result on that commit as the required status checks.
+name: autofix
+
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: autofix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fix:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.patch.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+        with:
+          just-version: "1.59.0"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: cargo-shear
+      - name: Fix the Rust code
+        # Compile and syntax errors are left for the gate to report.
+        run: |
+          rustup component add rustfmt clippy
+          cargo clippy --fix --allow-dirty --allow-staged --workspace --all-targets --all-features || true
+          cargo shear --fix || true
+          cargo update --workspace
+          cargo fmt --all || true
+      - name: Run the fixer hooks
+        # Check-only flags become fix flags in the runner's copy of the config.
+        run: |
+          sed -i -e 's/needs render --check/needs render/g' -e 's/fmt --all --check/fmt --all/g' -e 's/--unsafe-fixes/--no-unsafe-fixes/g' -e 's/^\( *\)-\( *\)id: markdownlint$/&\n\1 \2args: [--fix]/' .pre-commit-config.yaml
+          uvx prek@0.6.1 run uv-lock ruff-check ruff-format cargo-fmt needs-render markdownlint format-justfile trailing-whitespace end-of-file-fixer --all-files || true
+          uvx prek@0.6.1 run uv-lock ruff-check ruff-format cargo-fmt needs-render markdownlint format-justfile trailing-whitespace end-of-file-fixer --all-files || true
+          git checkout -q -- .pre-commit-config.yaml
+      - name: Make the patch
+        id: patch
+        run: |
+          git diff --binary > "$RUNNER_TEMP/fix.patch"
+          if [ -s "$RUNNER_TEMP/fix.patch" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.patch.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fix-patch
+          path: ${{ runner.temp }}/fix.patch
+          retention-days: 1
+
+  commit:
+    needs: fix
+    if: needs.fix.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # push the fix commit to the pull request branch
+    outputs:
+      sha: ${{ steps.push.outputs.sha }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fix-patch
+          path: ${{ runner.temp }}/patch
+      - name: Commit and push the fixes
+        id: push
+        run: |
+          # One fix per head: a fixer that changes its own output again must not loop.
+          if [ "$(git log -1 --format=%s)" = "ci: fixer changes" ]; then
+            echo "::error::the fixers changed their own commit; fix this by hand"
+            exit 1
+          fi
+          git apply --index "$RUNNER_TEMP/patch/fix.patch"
+          if git diff --cached --name-only | grep -q '^\.github/'; then
+            echo "::error::fixers changed .github/; commit that by hand"
+            exit 1
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m 'ci: fixer changes'
+          gh auth setup-git
+          # No force: the push fails when the branch moved since this run started.
+          git push origin "HEAD:refs/heads/$HEAD_REF"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  autofix-gate:
+    needs: commit
+    permissions:
+      contents: read
+    uses: $/.github/workflows/check.yml
+    with:
+      ref: ${{ needs.commit.outputs.sha }}
+      base: ${{ github.event.pull_request.base.ref }}
+
+  publish:
+    needs: [commit, autofix-gate]
+    # Also after a failed gate, so the new commit shows red; only a passed gate is reported as success.
+    if: ${{ !cancelled() && needs.commit.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write # report the gate result on the fix commit
+    steps:
+      - name: Report the gate on the fix commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.commit.outputs.sha }}
+          STATE: ${{ needs.autofix-gate.result == 'success' && 'success' || 'failure' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # The required checks of `main`; the gate run covers every one of them.
+          for context in gate; do
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$STATE" -f context="$context" \
+              -f target_url="$RUN_URL" -f description="gate on the fix commit: $STATE" --silent
+          done

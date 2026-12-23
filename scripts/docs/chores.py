@@ -26,6 +26,7 @@ _ROOT: Final[Path] = Path(__file__).resolve().parent.parent.parent
 _DEFAULT_FILE: Final[Path] = _ROOT / "docs" / "CHORES.md"
 _INTERVALS: Final[dict[str, int]] = {"weekly": 7, "monthly": 30}
 _MIN_CELLS: Final[int] = 3  # Id, Chore, When
+_CHORE_LINE_RE: Final[re.Pattern[str]] = re.compile(r"^Chore:[ \t]*(\S+)[ \t]*$", re.MULTILINE)
 _ID_RE: Final[re.Pattern[str]] = re.compile(r"^`([a-z0-9]+(?:-[a-z0-9]+)*)`$")
 
 
@@ -73,18 +74,21 @@ def load(path: Path) -> tuple[list[Chore], list[str]]:
 def last_runs(repo: Path) -> dict[str, dt.date]:
     """Map each chore id to the committer date of its newest `Chore:` trailer reachable from HEAD."""
     result = subprocess.run(  # noqa: S603 - fixed git command, no shell
-        ["git", "-C", str(repo), "log", "--format=%cs%x09%(trailers:key=Chore,valueonly,separator=%x2C)"],  # noqa: S607
+        ["git", "-C", str(repo), "log", "--format=%x1e%cs%x09%B"],  # noqa: S607
         capture_output=True,
         text=True,
         check=True,
     )
     runs: dict[str, dt.date] = {}
-    for line in result.stdout.splitlines():
-        day, _, values = line.partition("\t")
-        for value in values.split(","):
-            chore_id = value.strip()
-            if chore_id and chore_id not in runs:
-                runs[chore_id] = dt.date.fromisoformat(day)
+    for record in result.stdout.split("\x1e"):
+        day, _, body = record.partition("\t")
+        if not body:
+            continue
+        # Any paragraph counts: a blank line before `Co-Authored-By:` must not hide the `Chore:` line.
+        for match in _CHORE_LINE_RE.finditer(body):
+            chore_id = match.group(1)
+            if chore_id not in runs:
+                runs[chore_id] = dt.date.fromisoformat(day.strip())
     return runs
 
 

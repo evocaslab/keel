@@ -23,6 +23,59 @@ async fn json(
     )
 }
 
+// ids
+
+mod id_practices {
+    use keel::ids::{IdError, Uuid, new_id, parse_id};
+
+    const V7: &str = "01920f7a-1b2c-7def-8abc-0123456789ab";
+
+    #[test]
+    fn new_ids_are_version_7_and_increase_in_the_order_they_were_made() {
+        let ids: Vec<Uuid> = (0..10_000).map(|_| new_id()).collect();
+        assert!(ids.iter().all(|id| id.get_version_num() == 7));
+        assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+        // The text sorts the same way, for stores that keep it.
+        assert!(
+            ids.windows(2)
+                .all(|pair| pair[0].to_string() < pair[1].to_string())
+        );
+    }
+
+    #[test]
+    fn the_hyphenated_form_reads_in_either_case() {
+        let id = parse_id(V7).expect("a v7");
+        assert_eq!(id.to_string(), V7);
+        assert_eq!(parse_id(&V7.to_ascii_uppercase()), Ok(id));
+    }
+
+    #[test]
+    fn every_other_shape_is_malformed() {
+        let simple = V7.replace('-', "");
+        let braced = format!("{{{V7}}}");
+        let urn = format!("urn:uuid:{V7}");
+        let spaced = format!(" {V7}");
+        let not_hex = V7.replace('a', "g");
+        for text in ["", "not-a-uuid", &simple, &braced, &urn, &spaced, &not_hex] {
+            assert_eq!(parse_id(text), Err(IdError::Malformed), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn another_kind_of_uuid_is_not_an_id() {
+        for text in [
+            "00000000-0000-0000-0000-000000000000",
+            "ffffffff-ffff-ffff-ffff-ffffffffffff",
+            // Version 4.
+            "01920f7a-1b2c-4def-8abc-0123456789ab",
+            // Version 7 nibble, another variant.
+            "01920f7a-1b2c-7def-cabc-0123456789ab",
+        ] {
+            assert_eq!(parse_id(text), Err(IdError::NotVersion7), "{text:?}");
+        }
+    }
+}
+
 // clock
 
 #[test]

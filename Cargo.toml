@@ -20,6 +20,8 @@ name = "keel"
 # Document every cargo feature here, one comment line each, and what it pulls in.
 [features]
 default = []
+# `ids`: sortable UUIDv7 ids, one generator and one parser; pulls in `uuid`.
+ids = ["dep:uuid"]
 # `shutdown`: the ctrl-c / SIGTERM future and the drain helper; pulls in `tokio`.
 shutdown = ["dep:tokio"]
 # `telemetry`: tracing init and request ids; pulls in `tracing`, `tracing-subscriber`, `getrandom`.
@@ -60,9 +62,10 @@ tower = { version = "0.5", default-features = false, optional = true }
 tracing = { version = "0.1.44", optional = true }
 tracing-opentelemetry = { version = "0.34", default-features = false, optional = true }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "env-filter", "ansi", "std"], optional = true }
+uuid = { version = "1.29", default-features = false, features = ["std", "v7"], optional = true }
 
 [dev-dependencies]
-keel = { path = ".", package = "evocaslab-keel", features = ["shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access"] }
+keel = { path = ".", package = "evocaslab-keel", features = ["ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access"] }
 axum = { version = "0.8.9", default-features = false, features = ["json", "tokio", "http1"] }
 tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }
