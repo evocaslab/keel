@@ -2,7 +2,7 @@
 # Package name with the umbrella prefix, import name `keel` (the org's naming-and-rebrand practice, rules 2-4):
 # consumers write `keel = { git = "...", tag = "...", package = "evocaslab-keel" }` and keep `use keel::...`.
 name = "evocaslab-keel"
-version = "0.6.1"
+version = "0.7.0"
 edition = "2024"
 # MSRV = the pinned toolchain's minor (rust-toolchain.toml; the org's rust-service practice): consumers build on the
 # same toolchain. Raising it is a breaking change, note it in CHANGELOG.md.
@@ -20,10 +20,22 @@ name = "keel"
 # Document every cargo feature here, one comment line each, and what it pulls in.
 [features]
 default = []
+# `ids`: sortable UUIDv7 ids, one generator and one parser; pulls in `uuid`.
+ids = ["dep:uuid"]
 # `shutdown`: the ctrl-c / SIGTERM future and the drain helper; pulls in `tokio`.
 shutdown = ["dep:tokio"]
 # `telemetry`: tracing init and request ids; pulls in `tracing`, `tracing-subscriber`, `getrandom`.
 telemetry = ["dep:tracing", "dep:tracing-subscriber", "dep:getrandom"]
+# `otlp` (implies `telemetry`): export tracing spans over OTLP/HTTP; pulls in `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp`, `tracing-opentelemetry`, `reqwest` (rustls, blocking).
+otlp = [
+    "telemetry",
+    "dep:opentelemetry",
+    "dep:opentelemetry_sdk",
+    "dep:opentelemetry-otlp",
+    "dep:tracing-opentelemetry",
+    "dep:reqwest",
+    "reqwest/blocking",
+]
 # `error`, `health` and `guard`: the JSON error body, the health responses, the CSRF guard and security headers for axum; pulls in `axum`, `serde`, `tracing`.
 axum = ["dep:axum", "dep:serde", "dep:tracing"]
 
@@ -31,24 +43,35 @@ axum = ["dep:axum", "dep:serde", "dep:tracing"]
 client = ["dep:reqwest"]
 # `proxy-identity`: proxy identity types, `Provider` trait, header-stripping layer and Tailscale Serve; pulls in `axum` (with `tokio`, for `ConnectInfo`), `tower`, `tracing`.
 proxy-identity = ["dep:axum", "axum/tokio", "dep:tower", "dep:tracing"]
+# `cloudflare-access`: the Cloudflare Access provider (JWT + JWKS) in `proxy_identity`; pulls in `proxy-identity`, `client`, `jsonwebtoken` (aws-lc-rs backend, already built for rustls), `serde`, `serde_json`.
+cloudflare-access = ["proxy-identity", "client", "dep:jsonwebtoken", "dep:serde", "dep:serde_json"]
 
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["json"], optional = true }
 getrandom = { version = "0.4.3", optional = true }
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs"], optional = true }
+opentelemetry = { version = "0.33", default-features = false, features = ["trace"], optional = true }
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace"], optional = true }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace", "internal-logs"], optional = true }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
 time = { version = "0.3.55", default-features = false, features = ["std"] }
 tokio = { version = "1", default-features = false, features = ["signal", "time", "macros", "rt"], optional = true }
 tower = { version = "0.5", default-features = false, optional = true }
 tracing = { version = "0.1.44", optional = true }
+tracing-opentelemetry = { version = "0.34", default-features = false, optional = true }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "env-filter", "ansi", "std"], optional = true }
+uuid = { version = "1.29", default-features = false, features = ["std", "v7"], optional = true }
 
 [dev-dependencies]
-keel = { path = ".", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client", "proxy-identity"] }
+keel = { path = ".", package = "evocaslab-keel", features = ["ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access"] }
 axum = { version = "0.8.9", default-features = false, features = ["json", "tokio", "http1"] }
 tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }
-serde_json = "1"
+# Test-only RSA key generation and JWK encoding for the Cloudflare Access tests.
+aws-lc-rs = "1.19.0"
+base64 = "0.23.1"
 # Property tests with shrinking (tests/properties.rs); dev-only, consumers never build it.
 proptest = "1.12.0"
 
