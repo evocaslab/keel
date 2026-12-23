@@ -8,6 +8,8 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ### Added
 
+- Feature `ids`: `ids::new_id` (`UUIDv7`, increasing within a process) and `ids::parse_id` (the hyphenated form of a
+  version 7 UUID only), with `ids::Uuid` re-exported.
 - `proxy_identity::CloudflareAccess` (feature `cloudflare-access`): verifies the `Cf-Access-Jwt-Assertion` JWT (RS256,
   `iss`, `aud`, `exp`, `nbf` against the injected `Clock`) with the team's JWKS, cached and refetched (throttled) on an
   unknown `kid` through `authenticate_async`; an empty `sub` is `IdentityKind::Service` (subject = `common_name`);
