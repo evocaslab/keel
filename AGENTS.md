@@ -93,7 +93,8 @@ This file holds only what is specific to this repo; it wins where the two differ
 - `just q-fast`: fixers, `cargo fmt` and clippy, ruff checks, `ty` on changed files.
 - `just q-check`: full gate (`scripts/quality/gate.sh full`): fixers, then the cargo hooks of
   `.pre-commit-config.yaml` (`cargo fmt --all --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings`,
-  `cargo doc --no-deps` with `-D warnings`, `cargo test --all-features --locked`, `cargo shear --deny-warnings`, `cargo deny check`), then the script
+  `cargo doc --no-deps` with `-D warnings`, `scripts/quality/check-features.sh` (each feature compiles alone),
+  `cargo test --all-features --locked`, `cargo shear --deny-warnings`, `cargo deny check`), then the script
   checks (ruff, type hatches, basedpyright, pytest); logs in `.quality/logs/`; on a clean tree it records a pass that
   `just q-passed` checks. `just q-test` runs `cargo test` and pytest only.
 - `just q-type-hatches` (a gate stage, `scripts/quality/check_type_hatches.py`): fails on a `cast`,
