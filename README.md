@@ -35,7 +35,7 @@ keel = { git = "https://github.com/evocaslab/keel", tag = "v0.7.0", package = "e
 From v0.6.0 the package is named `evocaslab-keel` (the import stays `keel`), so the line carries
 `package = "evocaslab-keel"`; up to v0.5.1 it is named `keel`.
 
-Features: `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing), `cloudflare-access` (proxy-identity, client, jsonwebtoken). `config`, `fs` and `window` need none.
+Features: `ids` (uuid), `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing), `cloudflare-access` (proxy-identity, client, jsonwebtoken). `config`, `fs` and `window` need none.
 
 ## Use
 
@@ -44,6 +44,7 @@ Each web API behaviour the library promises is asserted by a test in `tests/prac
 | Module | Feature | What |
 | --- | --- | --- |
 | `clock` | always | `Clock` trait, `SystemClock`, settable `FixedClock` (inject it, never call the system time in logic) |
+| `ids` | `ids` | `new_id()` (`UUIDv7`, increasing within a process), `parse_id(text)` (hyphenated form only, version 7 only); an id dates itself and is not a secret. Not in a released version yet |
 | `shutdown` | `shutdown` | `signal()` completes on ctrl-c or SIGTERM; `drain(work, limit)` bounds the wait |
 | `telemetry` | `telemetry` | `init(default_filter)` (`RUST_LOG`, journald style without timestamps), `request_id` (safe client id or random), `request_id_from(x_request_id, traceparent)` (valid `X-Request-Id`, else W3C `traceparent` trace-id, else random); feature `otlp`: `init_with_otlp` (span export, below) |
 | `error` | `axum` | `ApiError` answers `{code, detail, fields?, request_id?}`, `with_request_id`, `Retry-After` on 429, a 500 logs its cause and leaks nothing |
@@ -114,6 +115,7 @@ not a domain: it knows no business concept, and the same word can mean more in a
 
 | Word | In keel | In a caller |
 | --- | --- | --- |
+| id (`ids`) | a `UUIDv7`: a sortable key that shows when it was made | which record it names, and who may read that record |
 | `Secret` | any value whose `Debug` and `Display` print `Secret(..)` | an API key, a token, a password: the caller decides what is secret |
 | `Check` (health) | a named pass or fail result for `/ready` | one dependency of the service (database, queue, disk) and how it is probed |
 | `ApiError` | the `{code, detail, fields}` body and its status | the caller's own error codes and when to raise them |

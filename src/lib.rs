@@ -13,6 +13,7 @@
 //! | [`http`] | `client` | a `reqwest` client with required timeouts, `strip_url` |
 //! | [`proxy_identity`] | `proxy-identity` | proxy identity types, `Provider` trait, header-stripping tower layer, Tailscale Serve, Cloudflare Access (`cloudflare-access`) |
 //! | [`window`] | always | `FixedWindows`, counts per key in fixed time windows |
+//! | [`ids`] | `ids` | sortable `UUIDv7` ids: one generator, one parser |
 //!
 //! Each practice of the org's `web-api` and `observability-and-incidents` pages is a test in `tests/practices.rs`.
 #![deny(missing_docs)]
@@ -28,6 +29,8 @@ pub mod guard;
 pub mod health;
 #[cfg(feature = "client")]
 pub mod http;
+#[cfg(feature = "ids")]
+pub mod ids;
 #[cfg(feature = "proxy-identity")]
 pub mod proxy_identity;
 #[cfg(feature = "shutdown")]
