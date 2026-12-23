@@ -5,6 +5,8 @@ config, atomic file writes, tracing setup, JSON errors, health routes, CSRF and 
 client with required timeouts, and fixed-window counters. No framework, storage or schema of its own. Part of
 [evocaslab](https://github.com/evocaslab).
 
+Status: beta. Releases are tagged, and while the version is `0.x` a minor release may break the API.
+
 ## In plain words
 
 Every web service needs the same basic plumbing—like reading passwords safely from config, answering "are you alive?"
@@ -99,6 +101,16 @@ assert_eq!(clock.unix_seconds(), 30);
 
 More in `cargo doc --open`. Who uses which module, and why: [docs/use-cases.md](docs/use-cases.md); each goal with
 its test: [docs/user-stories.md](docs/user-stories.md); decisions: [docs/decisions/](docs/decisions/README.md).
+
+## Docs map
+
+- [WHY.md](WHY.md): why keel and not a framework or a copy.
+- [ARCHITECTURE.md](ARCHITECTURE.md): modules, features and boundaries.
+- [docs/use-cases.md](docs/use-cases.md), [docs/user-stories.md](docs/user-stories.md): who uses what, and the tests.
+- [docs/decisions/](docs/decisions/README.md): decision records.
+- [CHANGELOG.md](CHANGELOG.md): changes between versions.
+- [SECURITY.md](SECURITY.md): supported versions and private vulnerability reporting.
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute.
 
 ## Use with AI agents
 
