@@ -190,7 +190,7 @@ A fix needed in the library is a branch here and a new patch release, never a `[
 just setup-all   # tools, hooks (needs rustup; cargo-deny, cargo-semver-checks via `cargo install --locked`)
 just q-fast      # edit loop
 just q-check     # full gate: fmt, clippy -D warnings, doc, tests, cargo-deny, script checks
-just release 0.3.0        # on a clean main with a green gate: tag v0.3.0 (add `push` to push it)
+just release 0.3.0        # clean main, green gate (local record or CI on this commit): tag v0.3.0 (`push` pushes)
 ```
 
 crates.io shows `README.registry.md`, a generated copy of this file with absolute links to the tag of the current
