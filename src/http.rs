@@ -1,7 +1,13 @@
 //! A `reqwest` client with safe defaults, a capped body read, and a helper that keeps URLs out of logs.
 //!
 //! `reqwest` follows up to 10 redirects and has no timeout by default, and reads a body of any size. A client from
-//! [`client`] follows no redirect and gives up in time; [`read_capped`] stops at a size you choose.
+//! [`client`] follows no redirect and gives up in time. The size cap is opt-in: only [`read_capped`] stops at a size
+//! you choose; `Response::bytes`, `text` and `json` still read a body of any size.
+//!
+//! What stays open, and is the caller's job: the client connects to any address, private, loopback and link-local
+//! ones (cloud metadata) included; it does not pin DNS answers, so a name can resolve to another address between a
+//! check and the request (DNS rebinding); and it does not judge a URL. A URL supplied by a user or a third party
+//! needs its own checks (an allow-list of hosts, or a resolver that refuses private addresses) before it gets here.
 //!
 //! ```no_run
 //! use std::time::Duration;
@@ -27,6 +33,7 @@ use reqwest::redirect::Policy;
 pub struct ClientConfig {
     connect_timeout: Duration,
     total_timeout: Option<Duration>,
+    idle_timeout: Option<Duration>,
     user_agent: Option<String>,
     no_proxy: bool,
     same_origin_redirects: bool,
@@ -38,22 +45,26 @@ impl ClientConfig {
     #[must_use]
     pub fn new(connect_timeout: Duration, total_timeout: Duration) -> Self {
         Self {
-            total_timeout: Some(total_timeout),
-            ..Self::streaming(connect_timeout)
-        }
-    }
-
-    /// A config with no total timeout, only for a client that reads an endless stream. Its caller bounds every
-    /// other request with [`reqwest::RequestBuilder::timeout`] and times out the stream's silence itself.
-    #[must_use]
-    pub fn streaming(connect_timeout: Duration) -> Self {
-        Self {
             connect_timeout,
-            total_timeout: None,
+            total_timeout: Some(total_timeout),
+            idle_timeout: None,
             user_agent: None,
             no_proxy: false,
             same_origin_redirects: false,
             https_only: false,
+        }
+    }
+
+    /// A config with no total timeout, only for a client that reads an endless stream. `idle_timeout` ends a request
+    /// that is silent that long: waiting for the response, or between two reads of its body (`reqwest`'s
+    /// `read_timeout`), so set it above the stream's heartbeat. Every other request on this client is bounded with
+    /// [`reqwest::RequestBuilder::timeout`].
+    #[must_use]
+    pub fn streaming(connect_timeout: Duration, idle_timeout: Duration) -> Self {
+        Self {
+            total_timeout: None,
+            idle_timeout: Some(idle_timeout),
+            ..Self::new(connect_timeout, idle_timeout)
         }
     }
 
@@ -128,6 +139,9 @@ pub fn client(config: &ClientConfig) -> Result<reqwest::Client, reqwest::Error> 
     if let Some(total) = config.total_timeout {
         builder = builder.timeout(total);
     }
+    if let Some(idle) = config.idle_timeout {
+        builder = builder.read_timeout(idle);
+    }
     if config.no_proxy {
         builder = builder.no_proxy();
     }
@@ -200,4 +214,17 @@ pub async fn read_capped(
 #[must_use]
 pub fn strip_url(error: reqwest::Error) -> reqwest::Error {
     error.without_url()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_streaming_config_has_an_idle_limit_and_no_total_timeout() {
+        let second = Duration::from_secs(1);
+        let config = ClientConfig::streaming(second, second);
+        assert_eq!(config.total_timeout, None);
+        assert_eq!(config.idle_timeout, Some(second));
+    }
 }

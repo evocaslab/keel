@@ -6,6 +6,8 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
 ### Added: logo
 
 - A logo (a letter mark in the family colours), favicon and icon files, built from `brand/brand.yaml`.
@@ -18,13 +20,17 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
   `iss`, `aud`, `exp`, `nbf` against the injected `Clock`) with the team's JWKS, cached and refetched (throttled) on an
   unknown `kid` through `authenticate_async`; an empty `sub` is `IdentityKind::Service` (subject = `common_name`);
   `CloudflareAccessConfig` with empty `aud` / team domain = off. (B-261126-keel-proxy-identity-cloudflare)
-- `http::read_capped` and `http::BodyError`: a response body is read only up to a given size.
-- `http::ClientConfig::same_origin_redirects`, `https_only` and `streaming` (no total timeout, for endless streams).
+- `http::read_capped` and `http::BodyError`: a response body is read only up to a given size (opt-in: `.bytes()`,
+  `.text()` and `.json()` stay unlimited).
+- `http::ClientConfig::same_origin_redirects`, `https_only` and `streaming(connect, idle)` (no total timeout, for
+  endless streams; an idle limit ends a silent one).
 
 ### Changed
 
-- `http::client` follows no redirect. __Migration__: a caller that relied on redirects adds
-  `ClientConfig::same_origin_redirects()`; a redirect to another scheme, host or port is returned as the 3xx answer.
+- `http::client` follows no redirect. __Migration__: `error_for_status()` accepts a 3xx, so a caller that relied on
+  redirects gets no error but the redirect answer's body; the way out is `ClientConfig::same_origin_redirects()`.
+  A redirect to another scheme, host or port is still returned as the 3xx answer.
+- `proxy_identity::HttpJwks` refuses a key set over 1 MiB.
 
 ### Fixed
 
@@ -185,7 +191,8 @@ the first app add the security headers.
 
 <!-- Versions before 0.5.1 have no tag in this repository, so they have no link. -->
 
-[Unreleased]: https://github.com/evocaslab/keel/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/evocaslab/keel/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/evocaslab/keel/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/evocaslab/keel/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/evocaslab/keel/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/evocaslab/keel/compare/v0.5.1...v0.6.0
