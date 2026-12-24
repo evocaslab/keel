@@ -69,6 +69,9 @@ pub trait JwksSource: Send + Sync {
     fn fetch(&self) -> Pin<Box<dyn Future<Output = Result<JwkSet, String>> + Send + '_>>;
 }
 
+/// The largest key set read: a real one is a few KiB.
+const MAX_JWKS_BYTES: usize = 1024 * 1024;
+
 /// The team's certs URL over HTTPS (use the client from [`crate::http::client`], which has timeouts).
 #[derive(Debug, Clone)]
 pub struct HttpJwks {
@@ -96,10 +99,9 @@ impl JwksSource for HttpJwks {
             let response = response
                 .error_for_status()
                 .map_err(|e| format!("jwks request failed: {}", crate::http::strip_url(e)))?;
-            let bytes = response
-                .bytes()
+            let bytes = crate::http::read_capped(response, MAX_JWKS_BYTES)
                 .await
-                .map_err(|e| format!("jwks body failed: {}", crate::http::strip_url(e)))?;
+                .map_err(|e| format!("jwks body failed: {e}"))?;
             serde_json::from_slice(&bytes).map_err(|e| format!("jwks is not valid JSON: {e}"))
         })
     }

@@ -1,6 +1,6 @@
 # Architecture
 
-Reviewed against the code on 2026-12-23.
+Reviewed against the code on 2026-12-24.
 
 keel is a Rust library (a crate, delivered as a git tag and, once the release workflow's publish job is switched on,
 as `evocaslab-keel` on crates.io) with the basics every evocaslab web
@@ -112,7 +112,7 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
   check's name and result, never its failure text.
 - `src/guard.rs` (`axum`): `CsrfGuard`, `SecurityHeaders`, `AllowedHosts` and their middleware. Builds on
   `error::ApiError`; knows no route or domain.
-- `src/http.rs` (`client`): `ClientConfig`, `client`, `strip_url`. Both timeouts are required; knows `reqwest` only.
+- `src/http.rs` (`client`): `ClientConfig`, `client`, `read_capped`, `BodyError`, `strip_url`. Timeouts are required (`streaming`: an idle limit, no total one), redirects refused unless same origin; knows `reqwest` only.
 - `src/proxy_identity.rs` (`proxy-identity`): `VerifiedProxyIdentity`, `Verdict`, `Provider`, `StripIdentityHeadersLayer`, `ProxyIdentityLayer`, `TailscaleServe`, and with `cloudflare-access` (`src/proxy_identity/cloudflare.rs`) `CloudflareAccess`, `CloudflareAccessConfig`. Strips spoofable proxy identity headers and verifies proxy-terminated identity; knows no session, user table or route policy.
 
 ## Flows

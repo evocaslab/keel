@@ -2,8 +2,8 @@
 # keel
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/evocaslab/keel/v0.7.0/brand/generated/wordmark-dark.svg">
-  <img alt="keel logo" src="https://raw.githubusercontent.com/evocaslab/keel/v0.7.0/brand/generated/wordmark.svg" height="56">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/evocaslab/keel/v0.8.0/brand/generated/wordmark-dark.svg">
+  <img alt="keel logo" src="https://raw.githubusercontent.com/evocaslab/keel/v0.8.0/brand/generated/wordmark.svg" height="56">
 </picture>
 
 The small mechanisms every Rust web service needs to run well: an injectable clock, graceful shutdown, secrets in
@@ -30,14 +30,14 @@ From [crates.io](https://crates.io/crates/evocaslab-keel), for versions publishe
 
 ```toml
 [dependencies]
-keel = { version = "0.7.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
+keel = { version = "0.8.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
 ```
 
 Or a git dependency pinned to a tag, never a branch (`Cargo.lock` records the commit):
 
 ```toml
 [dependencies]
-keel = { git = "https://github.com/evocaslab/keel", tag = "v0.7.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
+keel = { git = "https://github.com/evocaslab/keel", tag = "v0.8.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
 ```
 
 From v0.6.0 the package is named `evocaslab-keel` (the import stays `keel`), so the line carries
@@ -52,17 +52,45 @@ Each web API behaviour the library promises is asserted by a test in `tests/prac
 | Module | Feature | What |
 | --- | --- | --- |
 | `clock` | always | `Clock` trait, `SystemClock`, settable `FixedClock` (inject it, never call the system time in logic) |
-| `ids` | `ids` | `new_id()` (`UUIDv7`, increasing within a process), `parse_id(text)` (hyphenated form only, version 7 only); an id dates itself and is not a secret. Not in a released version yet |
+| `ids` | `ids` | `new_id()` (`UUIDv7`, increasing within a process), `parse_id(text)` (hyphenated form only, version 7 only); an id dates itself and is not a secret. |
 | `shutdown` | `shutdown` | `signal()` completes on ctrl-c or SIGTERM; `drain(work, limit)` bounds the wait |
 | `telemetry` | `telemetry` | `init(default_filter)` (`RUST_LOG`, journald style without timestamps), `request_id` (safe client id or random), `request_id_from(x_request_id, traceparent)` (valid `X-Request-Id`, else W3C `traceparent` trace-id, else random); feature `otlp`: `init_with_otlp` (span export, below) |
 | `error` | `axum` | `ApiError` answers `{code, detail, fields?, request_id?}`, `with_request_id`, `Retry-After` on 429, a 500 logs its cause and leaks nothing |
 | `health` | `axum` | `liveness()` (no dependency touched), `readiness(&checks)` (503 and the check names, never the failure text) |
 | `config` | always | `Secret<T>` (Debug/Display print `Secret(..)`), `env_or_file(get, name, strict_perms)` (`NAME` or `NAME_FILE`, never both, trimmed), `first_set(get, names)` (deprecated-name fallback, returns the name used), `validated_url` (absolute http(s), no credentials/query/fragment); loaders take a lookup closure, no process env |
 | `fs` | always | `atomic_write(path, bytes, Mode)`: temp file in the same folder (mode at creation), fsync, rename, folder fsync; temp removed on error; a symlink at the target is replaced, not followed |
-| `http` | `client` | `client(&ClientConfig::new(connect, total))` with required timeouts, `keel/<version>` user agent, optional `no_proxy`; returns `Result`; `strip_url(error)` for logs |
+| `http` | `client` | `client(&ClientConfig::new(connect, total))` with required timeouts and no redirects (`same_origin_redirects()` allows them), `https_only`, `streaming(connect, idle)`, `keel/<version>` user agent, optional `no_proxy`; returns `Result`; `read_capped(response, limit)` refuses a longer body; `strip_url(error)` for logs |
 | `guard` | `axum` | `AllowedHosts` + `allowed_hosts` (`Host` allow-list, empty = any, case-insensitive, port compared unless `ignore_port`, 421 `host_not_allowed`), `CsrfGuard` + `csrf` (unsafe methods: Origin host = Host, `Sec-Fetch-Site`, optional required header, `allow_origins` for extra accepted origins behind a Host-rewriting proxy; 403 `csrf_rejected`), `SecurityHeaders` + `security_headers` (nosniff, frame DENY, referrer policy, CSP, optional HSTS; set only if absent) |
 | `window` | always | `FixedWindows::new(length, clock)`: `hit(key)` returns the count in the key's window (write the first N, say once that the rest are dropped), `within(key, limit)` refuses a full window with the time left; in memory, keys from a bounded set; not a client throttle |
 | `proxy_identity` | `proxy-identity` | `VerifiedProxyIdentity`, `Verdict::{Absent, Verified, Denied}`, `Provider`, `StripIdentityHeadersLayer` (drops all spoofable identity headers), `ProxyIdentityLayer`, `TailscaleServe` (loopback listener + loopback peer only), `CloudflareAccess` (feature `cloudflare-access`: Access JWT checked against the team JWKS, cached, refetch on unknown `kid` via `authenticate_async`; empty `sub` = `Service`; `CloudflareAccessConfig` empty `aud` = off); `matches()` is exact whole-address lowercase only |
+
+### Ban the raw HTTP constructors (feature `client`)
+
+To make `keel::http::client` the only way to build a client, copy these lines into the app's `clippy.toml`:
+
+```toml
+disallowed-methods = [
+    { path = "reqwest::Client::new", reason = "build the client with keel::http::client (no redirects, timeouts)" },
+    { path = "reqwest::Client::builder", reason = "build the client with keel::http::client (no redirects, timeouts)" },
+    { path = "reqwest::ClientBuilder::new", reason = "build the client with keel::http::client (no redirects, timeouts)" },
+    { path = "reqwest::get", reason = "build the client with keel::http::client (no redirects, timeouts)" },
+    { path = "reqwest::blocking::Client::new", reason = "build the client with keel::http::client (no redirects, timeouts)", allow-invalid = true },
+    { path = "reqwest::blocking::Client::builder", reason = "build the client with keel::http::client (no redirects, timeouts)", allow-invalid = true },
+    { path = "reqwest::blocking::ClientBuilder::new", reason = "build the client with keel::http::client (no redirects, timeouts)", allow-invalid = true },
+    { path = "reqwest::blocking::get", reason = "build the client with keel::http::client (no redirects, timeouts)", allow-invalid = true },
+    { path = "reqwest::Response::bytes", reason = "read the body with keel::http::read_capped (size limit)" },
+    { path = "reqwest::Response::text", reason = "read the body with keel::http::read_capped (size limit)" },
+    { path = "reqwest::Response::text_with_charset", reason = "read the body with keel::http::read_capped (size limit)", allow-invalid = true },
+    { path = "reqwest::Response::json", reason = "read the body with keel::http::read_capped (size limit)", allow-invalid = true },
+]
+```
+
+The size limit is not a client default: without the last four lines `.bytes()`, `.text()` and `.json()` read a body
+of any size.
+
+Run clippy with `-D warnings` so a hit fails. The lint matches exact paths, so it cannot ban the `Default` impls of the
+clients and builders. `allow-invalid` is for apps without reqwest's `blocking` feature; keel has no blocking client, so
+an app that needs one keeps one `#[expect(clippy::disallowed_methods, reason = "..")]` helper.
 
 ### Span export (feature `otlp`)
 
@@ -105,27 +133,27 @@ clock.advance(time::Duration::seconds(30));
 assert_eq!(clock.unix_seconds(), 30);
 ```
 
-More in `cargo doc --open`. Who uses which module, and why: [docs/use-cases.md](https://github.com/evocaslab/keel/blob/v0.7.0/docs/use-cases.md); each goal with
-its test: [docs/user-stories.md](https://github.com/evocaslab/keel/blob/v0.7.0/docs/user-stories.md); decisions: [docs/decisions/](https://github.com/evocaslab/keel/blob/v0.7.0/docs/decisions/README.md).
+More in `cargo doc --open`. Who uses which module, and why: [docs/use-cases.md](https://github.com/evocaslab/keel/blob/v0.8.0/docs/use-cases.md); each goal with
+its test: [docs/user-stories.md](https://github.com/evocaslab/keel/blob/v0.8.0/docs/user-stories.md); decisions: [docs/decisions/](https://github.com/evocaslab/keel/blob/v0.8.0/docs/decisions/README.md).
 
 ## Docs map
 
-- [WHY.md](https://github.com/evocaslab/keel/blob/v0.7.0/WHY.md): why keel and not a framework or a copy.
-- [ARCHITECTURE.md](https://github.com/evocaslab/keel/blob/v0.7.0/ARCHITECTURE.md): modules, features and boundaries.
-- [docs/use-cases.md](https://github.com/evocaslab/keel/blob/v0.7.0/docs/use-cases.md), [docs/user-stories.md](https://github.com/evocaslab/keel/blob/v0.7.0/docs/user-stories.md): who uses what, and the tests.
-- [docs/decisions/](https://github.com/evocaslab/keel/blob/v0.7.0/docs/decisions/README.md): decision records.
-- [CHANGELOG.md](https://github.com/evocaslab/keel/blob/v0.7.0/CHANGELOG.md): changes between versions.
-- [SECURITY.md](https://github.com/evocaslab/keel/blob/v0.7.0/SECURITY.md): supported versions and private vulnerability reporting.
-- [CONTRIBUTING.md](https://github.com/evocaslab/keel/blob/v0.7.0/CONTRIBUTING.md): how to contribute.
-- [docs/brand.md](https://github.com/evocaslab/keel/blob/v0.7.0/docs/brand.md): name, tagline and look.
+- [WHY.md](https://github.com/evocaslab/keel/blob/v0.8.0/WHY.md): why keel and not a framework or a copy.
+- [ARCHITECTURE.md](https://github.com/evocaslab/keel/blob/v0.8.0/ARCHITECTURE.md): modules, features and boundaries.
+- [docs/use-cases.md](https://github.com/evocaslab/keel/blob/v0.8.0/docs/use-cases.md), [docs/user-stories.md](https://github.com/evocaslab/keel/blob/v0.8.0/docs/user-stories.md): who uses what, and the tests.
+- [docs/decisions/](https://github.com/evocaslab/keel/blob/v0.8.0/docs/decisions/README.md): decision records.
+- [CHANGELOG.md](https://github.com/evocaslab/keel/blob/v0.8.0/CHANGELOG.md): changes between versions.
+- [SECURITY.md](https://github.com/evocaslab/keel/blob/v0.8.0/SECURITY.md): supported versions and private vulnerability reporting.
+- [CONTRIBUTING.md](https://github.com/evocaslab/keel/blob/v0.8.0/CONTRIBUTING.md): how to contribute.
+- [docs/brand.md](https://github.com/evocaslab/keel/blob/v0.8.0/docs/brand.md): name, tagline and look.
 
 ## Use with AI agents
 
-The repo ships one agent skill, [skills/keel/SKILL.md](https://github.com/evocaslab/keel/blob/v0.7.0/skills/keel/SKILL.md): when an agent should reach for a keel
+The repo ships one agent skill, [skills/keel/SKILL.md](https://github.com/evocaslab/keel/blob/v0.8.0/skills/keel/SKILL.md): when an agent should reach for a keel
 module instead of writing its own, how to add the dependency pinned to a tag, and which module covers what. It runs
 no scripts and fetches nothing. Copy the `skills/keel` folder into your agent's skills directory (for Claude Code,
 `.claude/skills/`) to use it. keel has no CLI; the API contract is the rustdoc (`cargo doc --open`) and
-[CHANGELOG.md](https://github.com/evocaslab/keel/blob/v0.7.0/CHANGELOG.md). This repo's own rules for agents are in [AGENTS.md](https://github.com/evocaslab/keel/blob/v0.7.0/AGENTS.md).
+[CHANGELOG.md](https://github.com/evocaslab/keel/blob/v0.8.0/CHANGELOG.md). This repo's own rules for agents are in [AGENTS.md](https://github.com/evocaslab/keel/blob/v0.8.0/AGENTS.md).
 
 ## Words inside the library and in callers
 
@@ -152,7 +180,7 @@ this is one crate with feature flags, and a word that needs caller meaning stays
 
 1. Change `version` (crates.io) or `tag = "vX.Y.Z"` (git) in the consumer's `Cargo.toml`, run `cargo update -p evocaslab-keel` (`-p keel` for
    v0.5.1 and older).
-2. Read [CHANGELOG.md](https://github.com/evocaslab/keel/blob/v0.7.0/CHANGELOG.md) between the two tags, the __Migration__ lines first.
+2. Read [CHANGELOG.md](https://github.com/evocaslab/keel/blob/v0.8.0/CHANGELOG.md) between the two tags, the __Migration__ lines first.
 3. Run the consumer's gate and its compatibility test; if red, stay on the old tag and file an item.
 
 A fix needed in the library is a branch here and a new patch release, never a `[patch]` in the consumer.
@@ -212,13 +240,13 @@ Generated from `needs.yaml` (`needs render`).
 Most of this code and documentation is written by AI coding agents (Claude Code and others) under the maintainer's
 direction. Changes pass the repository's automated checks before they land: tests, lints, secret and dependency scans.
 Not every line is reviewed by a person. The working rules are in
-[AGENTS.md](https://github.com/evocaslab/keel/blob/v0.7.0/AGENTS.md).
+[AGENTS.md](https://github.com/evocaslab/keel/blob/v0.8.0/AGENTS.md).
 
 ## License
 
-Licensed under either of the Apache License 2.0 ([LICENSE-APACHE](https://github.com/evocaslab/keel/blob/v0.7.0/LICENSE-APACHE)) or the MIT license
-([LICENSE-MIT](https://github.com/evocaslab/keel/blob/v0.7.0/LICENSE-MIT)), at your option (SPDX: `MIT OR Apache-2.0`). Documentation: CC BY 4.0. The name is not licensed; see
-[TRADEMARKS.md](https://github.com/evocaslab/keel/blob/v0.7.0/TRADEMARKS.md). Contributions: [CONTRIBUTING.md](https://github.com/evocaslab/keel/blob/v0.7.0/CONTRIBUTING.md) (DCO sign-off, no CLA).
+Licensed under either of the Apache License 2.0 ([LICENSE-APACHE](https://github.com/evocaslab/keel/blob/v0.8.0/LICENSE-APACHE)) or the MIT license
+([LICENSE-MIT](https://github.com/evocaslab/keel/blob/v0.8.0/LICENSE-MIT)), at your option (SPDX: `MIT OR Apache-2.0`). Documentation: CC BY 4.0. The name is not licensed; see
+[TRADEMARKS.md](https://github.com/evocaslab/keel/blob/v0.8.0/TRADEMARKS.md). Contributions: [CONTRIBUTING.md](https://github.com/evocaslab/keel/blob/v0.8.0/CONTRIBUTING.md) (DCO sign-off, no CLA).
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as
 defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.

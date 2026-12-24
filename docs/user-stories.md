@@ -190,6 +190,12 @@ accept:
     test: the_total_timeout_is_enforced
   - gwt: Given a failed request, when its error is logged, then it carries no URL.
     test: a_logged_error_carries_no_url
+  - gwt: Given a default client, when the upstream redirects, then the redirect is not followed.
+    test: a_redirect_is_not_followed_by_default
+  - gwt: Given same-origin redirects allowed, when the upstream redirects elsewhere, then only the same origin is followed.
+    test: allowed_redirects_stay_on_the_same_origin
+  - gwt: Given a body limit, when the body is longer, then it is refused.
+    test: an_oversized_body_is_refused
 proof:
   cmd: cargo test --all-features
 ```
