@@ -6,6 +6,10 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+### Added: logo
+
+- A logo (a letter mark in the family colours), favicon and icon files, built from `brand/brand.yaml`.
+
 ### Added
 
 - Feature `ids`: `ids::new_id` (`UUIDv7`, increasing within a process) and `ids::parse_id` (the hyphenated form of a

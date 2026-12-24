@@ -1,7 +1,8 @@
-# Brand source of truth for keel, a shared library of EvoCASLab. keel has no mark of its own: it carries the
-# EvoCASLab umbrella colours (evocaslab/site docs/brand.md) and is written as the plain word "keel".
+# Brand source of truth for keel, a shared library of EvoCASLab. keel carries a generated letter mark in the
+# EvoCASLab umbrella colours.
 # Prose and rules: ../docs/brand.md.
 schema: 1
+profile: library
 
 languages:
   - {code: en, label: Eng, name: English}
@@ -40,5 +41,14 @@ fonts:
     fallback: [Segoe UI, Roboto, Noto Sans, sans-serif]
     note: A library has no site of its own yet; docs render in the platform font.
 
-# No own mark: the EvoCASLab mark (evocaslab/site public/brand/) stands for the lab, the word "keel" for the library.
-assets: []
+# A generated letter mark: brandforge draws it from `mark:` (a light kit, no masters). In the family colours (`primary`);
+# the letters and the shape tell the siblings apart.
+mark: {letters: KE, shape: rounded}
+
+legal:
+  owner: EvoCASLab
+  artwork_license: LicenseRef-Brand
+  license_file: legal/LicenseRef-Brand.txt
+  trademark:
+    en: >-
+      "keel" (as used for this project) and its logo are marks of EvoCASLab.
