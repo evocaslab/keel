@@ -16,7 +16,7 @@ docs-backlog-check:
 # List the open maintainer questions (--answered: only those with a comment)
 [group('docs')]
 docs-questions *args:
-    gh issue list --label maintainer-question {{ if args == "--answered" { "--search comments:>0" } else { "" } }}
+    gh issue list --label maintainer-question {{ if args == "--answered" { "--search 'comments:>0'" } else { "" } }}
 
 # Ask the maintainer a question as a GitHub issue: --title "<question>" --body-file <file|->
 [group('docs')]
