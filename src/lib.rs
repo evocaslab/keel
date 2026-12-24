@@ -10,7 +10,7 @@
 //! | [`guard`] | `axum` | CSRF / Origin check for unsafe methods, security response headers, `Host` allow-list |
 //! | [`config`] | always | `Secret`, `NAME` / `NAME_FILE` loading, deprecated-name fallback, URL validation |
 //! | [`fs`] | always | `atomic_write` (temp file, fsync, rename) |
-//! | [`http`] | `client` | a `reqwest` client with required timeouts, `strip_url` |
+//! | [`http`] | `client` | a `reqwest` client with required timeouts and no redirects, a capped body read, `strip_url` |
 //! | [`proxy_identity`] | `proxy-identity` | proxy identity types, `Provider` trait, header-stripping tower layer, Tailscale Serve, Cloudflare Access (`cloudflare-access`) |
 //! | [`window`] | always | `FixedWindows`, counts per key in fixed time windows |
 //! | [`ids`] | `ids` | sortable `UUIDv7` ids: one generator, one parser |

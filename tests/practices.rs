@@ -1147,9 +1147,134 @@ mod fs_practices {
 mod http_practices {
     use std::time::Duration;
 
-    use keel::http::{ClientConfig, DEFAULT_USER_AGENT, client, strip_url};
+    use axum::Router;
+    use axum::http::{StatusCode, header};
+    use axum::routing::get;
+    use keel::http::{BodyError, ClientConfig, DEFAULT_USER_AGENT, client, read_capped, strip_url};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    fn config() -> ClientConfig {
+        ClientConfig::new(Duration::from_secs(2), Duration::from_secs(5)).no_proxy()
+    }
+
+    /// A server whose `/same` redirects to its own `/next`, and `/away` to another origin.
+    async fn redirecting_server() -> String {
+        let other = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let away = format!("http://{}/next", other.local_addr().unwrap());
+        let app = Router::new()
+            .route(
+                "/same",
+                get(|| async { (StatusCode::FOUND, [(header::LOCATION, "/next")]) }),
+            )
+            .route(
+                "/away",
+                get(move || async move { (StatusCode::FOUND, [(header::LOCATION, away)]) }),
+            )
+            .route(
+                "/loop",
+                get(|| async { (StatusCode::FOUND, [(header::LOCATION, "/loop")]) }),
+            )
+            .route("/next", get(|| async { "followed" }));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let elsewhere = Router::new().route("/next", get(|| async { "elsewhere" }));
+        tokio::spawn(async move { axum::serve(other, elsewhere).await.unwrap() });
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        base
+    }
+
+    /// Answers one request with `response`, then keeps the connection open.
+    async fn raw_server(response: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/?token=abc", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0_u8; 4096];
+            let _ = stream.read(&mut buf).await.unwrap();
+            stream.write_all(response.as_bytes()).await.unwrap();
+            std::future::pending::<()>().await;
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn a_redirect_is_not_followed_by_default() {
+        let base = redirecting_server().await;
+        let answer = client(&config())
+            .unwrap()
+            .get(format!("{base}/same"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status().as_u16(), 302);
+    }
+
+    #[tokio::test]
+    async fn allowed_redirects_stay_on_the_same_origin() {
+        let base = redirecting_server().await;
+        let client = client(&config().same_origin_redirects()).unwrap();
+        for (path, status) in [("same", 200), ("away", 302), ("loop", 302)] {
+            let answer = client.get(format!("{base}/{path}")).send().await.unwrap();
+            assert_eq!(answer.status().as_u16(), status, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_https_only_client_refuses_plain_http() {
+        let base = redirecting_server().await;
+        let error = client(&config().https_only())
+            .unwrap()
+            .get(format!("{base}/next"))
+            .send()
+            .await
+            .unwrap_err();
+        assert!(error.is_builder());
+    }
+
+    #[tokio::test]
+    async fn a_body_within_the_limit_is_read_whole() {
+        let url = raw_server("HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhello").await;
+        let response = client(&config()).unwrap().get(&url).send().await.unwrap();
+        assert_eq!(read_capped(response, 5).await.unwrap(), b"hello");
+    }
+
+    #[tokio::test]
+    async fn an_oversized_body_is_refused() {
+        // Declared too long (no byte of it is sent), and chunked with no declared length.
+        for head in [
+            "HTTP/1.1 200 OK\r\ncontent-length: 1000000\r\n\r\n",
+            "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n6\r\nhello!\r\n",
+        ] {
+            let url = raw_server(head).await;
+            let response = client(&config()).unwrap().get(&url).send().await.unwrap();
+            let error = read_capped(response, 5).await.unwrap_err();
+            assert!(matches!(error, BodyError::TooLarge { limit: 5 }), "{error}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stalled_body_ends_at_the_total_timeout_without_its_url() {
+        let url = raw_server("HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhe").await;
+        let cfg = ClientConfig::new(Duration::from_secs(1), Duration::from_millis(150)).no_proxy();
+        let response = client(&cfg).unwrap().get(&url).send().await.unwrap();
+        let error = read_capped(response, 5).await.unwrap_err();
+        assert!(matches!(&error, BodyError::Read(e) if e.is_timeout() && e.url().is_none()));
+    }
+
+    #[tokio::test]
+    async fn a_streaming_client_has_no_total_timeout_of_its_own() {
+        let url = raw_server("").await;
+        let cfg = ClientConfig::streaming(Duration::from_secs(1)).no_proxy();
+        let error = client(&cfg)
+            .unwrap()
+            .get(&url)
+            .timeout(Duration::from_millis(150))
+            .send()
+            .await
+            .unwrap_err();
+        assert!(error.is_timeout());
+    }
 
     async fn echo_user_agent() -> (String, tokio::task::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

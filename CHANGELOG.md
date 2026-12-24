@@ -18,6 +18,13 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
   `iss`, `aud`, `exp`, `nbf` against the injected `Clock`) with the team's JWKS, cached and refetched (throttled) on an
   unknown `kid` through `authenticate_async`; an empty `sub` is `IdentityKind::Service` (subject = `common_name`);
   `CloudflareAccessConfig` with empty `aud` / team domain = off. (B-261126-keel-proxy-identity-cloudflare)
+- `http::read_capped` and `http::BodyError`: a response body is read only up to a given size.
+- `http::ClientConfig::same_origin_redirects`, `https_only` and `streaming` (no total timeout, for endless streams).
+
+### Changed
+
+- `http::client` follows no redirect. __Migration__: a caller that relied on redirects adds
+  `ClientConfig::same_origin_redirects()`; a redirect to another scheme, host or port is returned as the 3xx answer.
 
 ### Fixed
 
