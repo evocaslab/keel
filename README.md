@@ -1,5 +1,10 @@
 # keel
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/generated/wordmark-dark.svg">
+  <img alt="keel logo" src="brand/generated/wordmark.svg" height="56">
+</picture>
+
 The small mechanisms every Rust web service needs to run well: an injectable clock, graceful shutdown, secrets in
 config, atomic file writes, tracing setup, JSON errors, health routes, CSRF and security-header guards, an HTTP
 client with required timeouts, and fixed-window counters. No framework, storage or schema of its own. Part of
