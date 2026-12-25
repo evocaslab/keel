@@ -41,7 +41,7 @@ class Chore:
     @property
     def interval_days(self) -> int | None:
         """Days between runs, from the first interval word in the `When` column; None for event-driven chores."""
-        words = re.findall(r"[a-z]+", self.when.lower())
+        words = (match.group() for match in re.finditer(r"[a-z]+", self.when.lower()))
         return next((_INTERVALS[word] for word in words if word in _INTERVALS), None)
 
 
