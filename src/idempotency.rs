@@ -17,7 +17,10 @@
 //! | with another query or body | 422 `idempotency_key_reused` |
 //! | while the first still runs | 409 `idempotency_in_progress` |
 //! | after an answer that was not stored | 409 `idempotency_not_stored` |
-//! | after a 5xx, 408, 425, 429, a panic or a dropped connection | runs again |
+//! | after a 5xx, 408, 425, 429, a panic or a dropped connection, all from the handler | runs again |
+//!
+//! Once the handler has answered, the key stays taken: when the answer is lost after that (its body fails, or the
+//! caller goes away while it is read or stored), a repeat gets 409 `idempotency_not_stored`.
 //!
 //! An answer that sets a cookie, has no known length or is over the cap is never stored; the first caller sees
 //! `Idempotency-Stored: false` on it. GET, HEAD and OPTIONS, and requests without the header, pass through.
@@ -146,6 +149,8 @@ impl fmt::Display for StoreError {
 impl std::error::Error for StoreError {}
 
 /// Where keys and answers live.
+///
+/// A store that outlives its process must also let a running key expire: after a crash nothing releases it.
 pub trait Store: Send + Sync + 'static {
     /// Take `key` when it is free, in one step, so of two calls at once exactly one gets [`Begin::Started`].
     fn begin(
@@ -164,6 +169,10 @@ pub trait Store: Send + Sync + 'static {
     /// The request that holds `key` failed: free it. Called from `Drop`, so it must not block; a store that does I/O
     /// hands the work off.
     fn release(&self, key: &Key);
+
+    /// The request that holds `key` answered, but the answer was lost: keep the key as answered and not stored.
+    /// Called from `Drop`, like [`Store::release`], so it must not block. Does nothing for an answered key.
+    fn seal(&self, key: &Key);
 }
 
 /// A [`Store`] in the memory of one process, bounded by a lifetime and an entry count.
@@ -198,6 +207,18 @@ impl MemoryStore {
             max_entries,
             clock,
             state: Mutex::default(),
+        }
+    }
+
+    /// Mark a running `key` as answered; an answered one is left alone.
+    fn answer(&self, key: &Key, answer: Option<StoredResponse>) {
+        let end = self.clock.now().saturating_add(self.lifetime);
+        let mut memory = self.lock();
+        if let Some(entry) = memory.entries.get_mut(key)
+            && entry.outcome.is_none()
+        {
+            entry.outcome = Some(answer);
+            memory.answered.push_back((end, key.clone()));
         }
     }
 
@@ -258,15 +279,12 @@ impl Store for MemoryStore {
     }
 
     async fn complete(&self, key: &Key, answer: Option<StoredResponse>) -> Result<(), StoreError> {
-        let end = self.clock.now().saturating_add(self.lifetime);
-        let mut memory = self.lock();
-        if let Some(entry) = memory.entries.get_mut(key)
-            && entry.outcome.is_none()
-        {
-            entry.outcome = Some(answer);
-            memory.answered.push_back((end, key.clone()));
-        }
+        self.answer(key, answer);
         Ok(())
+    }
+
+    fn seal(&self, key: &Key) {
+        self.answer(key, None);
     }
 
     fn release(&self, key: &Key) {
@@ -346,17 +364,29 @@ fn refusal(status: StatusCode, code: &str, detail: &str) -> Response {
     ApiError::new(status, code, detail).into_response()
 }
 
-/// Frees the key unless the request answered: an error answer, a panic and a dropped future all pass through `Drop`.
+/// What `Drop` owes the store: an error answer, a panic and a dropped future all pass through it.
+#[derive(Clone, Copy)]
+enum Owes {
+    /// The handler has not answered: free the key.
+    Release,
+    /// The handler answered, so the effect may exist: keep the key.
+    Seal,
+    /// The store has the answer.
+    Nothing,
+}
+
 struct Held<'a, S: Store> {
     store: &'a S,
     key: &'a Key,
-    answered: bool,
+    owes: Owes,
 }
 
 impl<S: Store> Drop for Held<'_, S> {
     fn drop(&mut self) {
-        if !self.answered {
-            self.store.release(self.key);
+        match self.owes {
+            Owes::Release => self.store.release(self.key),
+            Owes::Seal => self.store.seal(self.key),
+            Owes::Nothing => {}
         }
     }
 }
@@ -431,7 +461,7 @@ pub async fn apply<S: Store>(
         return refusal(
             StatusCode::PAYLOAD_TOO_LARGE,
             "idempotency_body_too_large",
-            "the request body is too large for a request with an Idempotency-Key",
+            "the request body is too large for a request with an Idempotency-Key, or could not be read",
         );
     };
     let key = Key {
@@ -488,14 +518,14 @@ async fn run<S: Store>(
     let mut held = Held {
         store: config.store.as_ref(),
         key,
-        answered: false,
+        owes: Owes::Release,
     };
     let response = next.run(request).await;
     if is_retryable(response.status()) {
         return response;
     }
     // From here the effect has happened: whatever fails now, the key stays taken.
-    held.answered = true;
+    held.owes = Owes::Seal;
     let (mut parts, body) = response.into_parts();
     let storable = !parts.headers.contains_key(header::SET_COOKIE)
         && body.size_hint().exact().is_some_and(|size| {
@@ -507,24 +537,30 @@ async fn run<S: Store>(
                 let answer = StoredResponse {
                     status: parts.status,
                     headers: parts.headers.clone(),
-                    body: bytes.clone(),
+                    // A copy, so a small slice does not keep a large buffer of the handler alive.
+                    body: Bytes::copy_from_slice(&bytes),
                 };
                 (Some(answer), Body::from(bytes))
             }
+            // `held` seals the key: the effect may exist, only its answer is broken.
             Err(cause) => {
-                if let Err(store) = config.store.complete(key, None).await {
-                    tracing::error!(cause = %store, "idempotency store failed to keep a result");
-                }
-                return ApiError::internal(&cause).into_response();
+                let mut response = ApiError::internal(&cause).into_response();
+                response
+                    .headers_mut()
+                    .insert(IDEMPOTENCY_STORED, HeaderValue::from_static("false"));
+                return response;
             }
         }
     } else {
         (None, body)
     };
     let mut stored = answer.is_some();
-    if let Err(cause) = config.store.complete(key, answer).await {
-        tracing::error!(%cause, "idempotency store failed to keep a result");
-        stored = false;
+    match config.store.complete(key, answer).await {
+        Ok(()) => held.owes = Owes::Nothing,
+        Err(cause) => {
+            tracing::error!(%cause, "idempotency store failed to keep a result");
+            stored = false;
+        }
     }
     if !stored {
         parts
@@ -567,13 +603,16 @@ pub async fn assert_twice_is_once<T, F, Fut>(
     let send = async || {
         let Ok(response) = app.clone().oneshot(request()).await;
         let status = response.status();
-        let body = to_bytes(response.into_body(), usize::MAX).await.ok();
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .map_err(|cause| cause.to_string());
         (status, body)
     };
     let before = effects().await;
     let first = send().await;
     let after_first = effects().await;
     assert!(first.0.is_success(), "the first call failed: {}", first.0);
+    assert!(first.1.is_ok(), "the first answer broke: {:?}", first.1);
     assert_ne!(before, after_first, "the first call had no effect");
     let second = send().await;
     assert_eq!(

@@ -43,7 +43,34 @@ async fn create(State(service): State<Service>, body: Bytes) -> Response {
             Response::new(chunks)
         }
         (b"refuse", _) => StatusCode::CONFLICT.into_response(),
+        (b"broken", _) => Response::new(Body::new(Sized(None))),
+        (b"stuck", _) => Response::new(Body::new(Sized(Some(service.entered.clone())))),
         _ => (StatusCode::CREATED, [("x-run", run.to_string())], answer).into_response(),
+    }
+}
+
+/// A body of a known length that never arrives: it fails, or with a `Notify` it stays pending.
+struct Sized(Option<Arc<Notify>>);
+
+impl axum::body::HttpBody for Sized {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<http_body::Frame<Bytes>, axum::Error>>> {
+        match &self.0 {
+            Some(polled) => {
+                polled.notify_one();
+                std::task::Poll::Pending
+            }
+            None => std::task::Poll::Ready(Some(Err(axum::Error::new("upstream broke")))),
+        }
+    }
+
+    fn size_hint(&self) -> http_body::SizeHint {
+        http_body::SizeHint::with_exact(3)
     }
 }
 
@@ -233,6 +260,34 @@ async fn a_dropped_connection_frees_the_key() {
         post_as(&app, "ann", "k1", "wait").await.0,
         StatusCode::CREATED
     );
+}
+
+#[tokio::test]
+async fn an_answer_that_breaks_keeps_the_key_and_says_so() {
+    let service = Service::default();
+    let app = standard(&service);
+    let first = send(&app, request("/items", "ann", "k1", "broken")).await;
+    assert_eq!(first.0, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(first.1["idempotency-stored"], "false");
+    let second = post_as(&app, "ann", "k1", "broken").await;
+    assert!(second.1.contains("idempotency_not_stored"), "{}", second.1);
+    assert_eq!(runs(&service), 1);
+}
+
+#[tokio::test]
+async fn a_caller_that_leaves_while_the_answer_is_read_keeps_the_key() {
+    let service = Service::default();
+    let app = standard(&service);
+    let dropped = tokio::spawn({
+        let app = app.clone();
+        async move { post_as(&app, "ann", "k1", "stuck").await }
+    });
+    service.entered.notified().await;
+    dropped.abort();
+    assert!(dropped.await.expect_err("aborted").is_cancelled());
+    let second = post_as(&app, "ann", "k1", "stuck").await;
+    assert!(second.1.contains("idempotency_not_stored"), "{}", second.1);
+    assert_eq!(runs(&service), 1);
 }
 
 #[tokio::test]

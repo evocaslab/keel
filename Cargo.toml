@@ -47,7 +47,7 @@ proxy-identity = ["dep:axum", "axum/tokio", "dep:tower", "dep:tracing"]
 # `cloudflare-access`: the Cloudflare Access provider (JWT + JWKS) in `proxy_identity`; pulls in `proxy-identity`, `client`, `jsonwebtoken` (aws-lc-rs backend, already built for rustls), `serde`, `serde_json`.
 cloudflare-access = ["proxy-identity", "client", "dep:jsonwebtoken", "dep:serde", "dep:serde_json"]
 # `idempotency`: the `Idempotency-Key` layer and its in-memory store; pulls in `axum` (feature `axum`, for the error body), `sha2`, `tower`.
-idempotency = ["axum", "dep:sha2", "dep:tower", "tower/util"]
+idempotency = ["axum", "axum/original-uri", "dep:sha2", "dep:tower", "tower/util"]
 
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["json"], optional = true }

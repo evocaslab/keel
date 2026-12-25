@@ -45,17 +45,22 @@ count, or when the first changes nothing.
 - **A full store**: the oldest answered key is forgotten before its lifetime ends. One busy caller can push out the
   keys of others. When every entry still runs, new keys are answered 503.
 - **A repeat after the lifetime**.
-- **A first call that stops after its effect**: a 5xx, a panic or a dropped connection frees the key. When the handler
-  had already committed (the client went away while it sent a mail, say), the repeat does it again. Make such a handler
-  commit last, or use a unique constraint too.
+- **A first call that stops after its effect**: a 5xx, a panic or a dropped connection inside the handler frees the
+  key. When the handler had already committed (the client went away while the commit's answer was on its way, say),
+  the repeat does it again. Committing last only narrows this window; a unique constraint closes it.
 
 Memory use is at most `max_entries` times `response_max` (default 64 KiB) plus the keys and headers: choose both.
+The example above allows about 640 MB of bodies.
+
+A client error is an answer too: a 403, 404 or 409 is replayed for the whole lifetime, also after its cause is
+fixed. The client then sends the request with a new key.
 
 ## Not stored
 
 An answer that sets a cookie, has a body of unknown length (a stream) or is longer than `response_max` is passed on
 with `Idempotency-Stored: false`. The key stays taken, so a repeat runs nothing and gets 409 `idempotency_not_stored`;
-the client reads the current state to learn what happened. A request body over `request_max` is refused with 413
+the client reads the current state to learn what happened. The same holds for an answer that is lost after the
+handler returned: its body fails (500 with `Idempotency-Stored: false`), or the caller leaves. A request body over `request_max` is refused with 413
 before the handler runs.
 
 ## A PostgreSQL store (not built yet)
