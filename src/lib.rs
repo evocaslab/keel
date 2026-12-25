@@ -8,6 +8,7 @@
 //! | [`error`] | `axum` | the `{code, detail, fields}` error body, `Retry-After`, no leaked 500 detail |
 //! | [`health`] | `axum` | liveness and readiness responses |
 //! | [`guard`] | `axum` | CSRF / Origin check for unsafe methods, security response headers, `Host` allow-list |
+//! | [`delivery`] | `delivery` | compression, `no-store` by default, `304` for marked reads, long-lived hashed files |
 //! | [`config`] | always | `Secret`, `NAME` / `NAME_FILE` loading, deprecated-name fallback, URL validation |
 //! | [`fs`] | always | `atomic_write` (temp file, fsync, rename) |
 //! | [`http`] | `client` | a `reqwest` client with required timeouts and no redirects, a capped body read, `strip_url` |
@@ -20,6 +21,8 @@
 
 pub mod clock;
 pub mod config;
+#[cfg(feature = "delivery")]
+pub mod delivery;
 #[cfg(feature = "axum")]
 pub mod error;
 pub mod fs;

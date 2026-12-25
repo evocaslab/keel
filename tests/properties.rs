@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use keel::clock::{Clock, FixedClock};
 use keel::config::{Secret, env_or_file, first_set, validated_url};
+use keel::delivery::{Caller, VersionTag};
 use keel::guard::AllowedHosts;
 use keel::ids::{Uuid, parse_id};
 use keel::proxy_identity::{IdentityKind, VerifiedProxyIdentity};
@@ -39,6 +40,17 @@ fn lookup(map: HashMap<String, String>) -> impl Fn(&str) -> Option<String> {
 }
 
 proptest! {
+    /// A blank id is no caller, and two ids share a tag only when they are the same.
+    #[test]
+    fn version_tags_keep_callers_apart(one in nasty(6), other in nasty(6), version in any::<u64>()) {
+        let tag = |id| Caller::signed_in(id).map(|caller| VersionTag::new(caller, &[], version));
+        prop_assert_eq!(tag(&one).is_none(), one.trim().is_empty());
+        if let (Some(first), Some(second)) = (tag(&one), tag(&other)) {
+            prop_assert_eq!(first == second, one == other);
+            prop_assert_ne!(first, VersionTag::new(Caller::PUBLIC_SAME_FOR_EVERYONE, &[], version));
+        }
+    }
+
     /// Against a model without any sweeping: one window per key, starting with its first call.
     #[test]
     fn fixed_windows_count_like_one_window_per_key(
