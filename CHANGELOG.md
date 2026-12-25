@@ -15,7 +15,10 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
   handler is passed on and never confirmed. Event streams are neither compressed, stored nor buffered. Errors are never stored, requests that
   another site started are never compressed, and no request fails for its `Accept-Encoding`.
 - Feature `idempotency`: an `Idempotency-Key` layer for axum (`Idempotency`, `apply`, `Caller`), a `Store` trait with a
-  bounded `MemoryStore`, and `assert_twice_is_once` for tests; `docs/idempotency.md` says when to use it.
+  `MemoryStore` bounded in all and per caller, and `assert_twice_is_once` for tests; `docs/idempotency.md` says when to
+  use it. The work runs to its end when its caller leaves (`Idempotency::idle` waits for it at shutdown, `run_max`
+  bounds it); work that was stopped is never run again. Each run holds its key by a `Claim`, which a database store can
+  commit together with the work. Answers under `delivery::secret` or `do_not_store` are never stored.
   (B-261225-idempotency-keys-for-every-app)
 
 ## [0.8.0] - 2026-12-24

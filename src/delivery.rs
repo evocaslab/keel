@@ -232,7 +232,17 @@ pub async fn shell(mut request: Request, next: Next) -> Response {
 }
 
 /// Marks answers that carry a secret (a token, a recovery code, a CSRF value): never stored, never compressed.
+///
+/// The `idempotency` layer does not keep them either, whichever of the two is outside.
 pub async fn secret(request: Request, next: Next) -> Response {
+    #[cfg(feature = "idempotency")]
+    let request = {
+        let mut request = request;
+        request
+            .extensions_mut()
+            .insert(crate::idempotency::DoNotStore);
+        request
+    };
     let mut response = next.run(request).await;
     response
         .headers_mut()

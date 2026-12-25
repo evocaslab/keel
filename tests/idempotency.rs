@@ -3,15 +3,19 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, StatusCode, header};
-use axum::middleware::from_fn_with_state;
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::middleware::{from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
+use axum::{Extension, Router};
 use keel::clock::{Clock, FixedClock};
-use keel::idempotency::{self, Caller, Idempotency, MemoryStore, assert_twice_is_once};
+use keel::delivery;
+use keel::idempotency::{
+    self, Begin, Caller, Claim, DoNotStore, Fingerprint, Idempotency, Key, MemoryStore, Sealed,
+    Store, StoreError, StoredResponse, assert_twice_is_once,
+};
 use time::{Duration, OffsetDateTime};
 use tokio::sync::Notify;
 use tower::ServiceExt as _;
@@ -42,6 +46,11 @@ async fn create(State(service): State<Service>, body: Bytes) -> Response {
             let chunks = tokio_stream(answer);
             Response::new(chunks)
         }
+        (b"timeout", 1) => StatusCode::REQUEST_TIMEOUT.into_response(),
+        (b"no-store", _) => {
+            ([(header::CACHE_CONTROL, "private, No-Store")], answer).into_response()
+        }
+        (b"marked", _) => (Extension(DoNotStore), answer).into_response(),
         (b"refuse", _) => StatusCode::CONFLICT.into_response(),
         (b"broken", _) => Response::new(Body::new(Exact(None))),
         (b"stuck", _) => Response::new(Body::new(Exact(Some(service.entered.clone())))),
@@ -98,7 +107,7 @@ fn clock() -> Arc<FixedClock> {
     Arc::new(FixedClock::new(OffsetDateTime::UNIX_EPOCH))
 }
 
-fn app(service: &Service, config: Idempotency<MemoryStore>) -> Router {
+fn app<S: Store>(service: &Service, config: Idempotency<S>) -> Router {
     Router::new()
         .route("/items", post(create).get(|| async { "list" }))
         .route("/other", post(create))
@@ -239,25 +248,8 @@ async fn a_failed_first_call_frees_the_key() {
     }
 }
 
-#[tokio::test]
-async fn a_panic_frees_the_key() {
-    let service = Service::default();
-    let app = standard(&service);
-    let panicked = tokio::spawn({
-        let app = app.clone();
-        async move { post_as(&app, "ann", "k1", "panic").await }
-    });
-    assert!(panicked.await.is_err());
-    assert_eq!(
-        post_as(&app, "ann", "k1", "panic").await.0,
-        StatusCode::CREATED
-    );
-}
-
-#[tokio::test]
-async fn a_dropped_connection_frees_the_key() {
-    let service = Service::default();
-    let app = standard(&service);
+/// Send a first call that waits in the handler, and drop it there, as a closed connection or an outer limit does.
+async fn leave_during_the_run(app: &Router, service: &Service) {
     let dropped = tokio::spawn({
         let app = app.clone();
         async move { post_as(&app, "ann", "k1", "wait").await }
@@ -265,10 +257,70 @@ async fn a_dropped_connection_frees_the_key() {
     service.entered.notified().await;
     dropped.abort();
     assert!(dropped.await.expect_err("aborted").is_cancelled());
-    assert_eq!(
-        post_as(&app, "ann", "k1", "wait").await.0,
-        StatusCode::CREATED
-    );
+}
+
+#[tokio::test]
+async fn a_panic_reaches_the_caller_and_keeps_the_key() {
+    let service = Service::default();
+    let app = standard(&service);
+    let panicked = tokio::spawn({
+        let app = app.clone();
+        async move { post_as(&app, "ann", "k1", "panic").await }
+    });
+    assert!(panicked.await.expect_err("a panic").is_panic());
+    let second = post_as(&app, "ann", "k1", "panic").await;
+    assert_eq!(second.0, StatusCode::CONFLICT);
+    assert!(second.1.contains("idempotency_outcome_unknown"));
+    assert_eq!(runs(&service), 1);
+}
+
+#[tokio::test]
+async fn work_goes_on_when_its_caller_leaves_and_the_repeat_gets_the_answer() {
+    let service = Service::default();
+    let config = config(clock(), 100);
+    let app = app(&service, config.clone());
+    leave_during_the_run(&app, &service).await;
+    let early = post_as(&app, "ann", "k1", "wait").await;
+    assert!(early.1.contains("idempotency_in_progress"), "{}", early.1);
+    service.leave.notify_one();
+    config.idle().await;
+    let late = send(&app, request("/items", "ann", "k1", "wait")).await;
+    assert_eq!((late.0, late.2.as_str()), (StatusCode::OK, "made 1"));
+    assert_eq!(late.1["idempotency-replayed"], "true");
+    assert_eq!(runs(&service), 1);
+}
+
+#[tokio::test]
+async fn idle_waits_for_work_whose_caller_left() {
+    let service = Service::default();
+    let config = config(clock(), 100);
+    let app = app(&service, config.clone());
+    config.idle().await;
+    leave_during_the_run(&app, &service).await;
+    let limit = std::time::Duration::from_millis(20);
+    assert!(!keel::shutdown::drain(config.idle(), limit).await);
+    service.leave.notify_one();
+    config.idle().await;
+}
+
+#[tokio::test]
+async fn work_that_was_stopped_has_an_unknown_outcome_and_never_runs_again() {
+    let limit = std::time::Duration::from_millis(20);
+    // `wait`: the layer's own limit; `timeout`: a limit between the layer and the handler.
+    for (body, status) in [
+        ("wait", StatusCode::GATEWAY_TIMEOUT),
+        ("timeout", StatusCode::REQUEST_TIMEOUT),
+    ] {
+        let service = Service::default();
+        let app = app(&service, config(clock(), 100).run_max(limit));
+        let first = send(&app, request("/items", "ann", "k1", body)).await;
+        assert_eq!(first.0, status, "{body}");
+        assert_eq!(first.1["idempotency-stored"], "false", "{body}");
+        let second = post_as(&app, "ann", "k1", body).await;
+        assert_eq!(second.0, StatusCode::CONFLICT, "{body}");
+        assert!(second.1.contains("idempotency_outcome_unknown"), "{body}");
+        assert_eq!(runs(&service), 1, "{body}");
+    }
 }
 
 #[tokio::test]
@@ -286,7 +338,8 @@ async fn an_answer_that_breaks_keeps_the_key_and_says_so() {
 #[tokio::test]
 async fn a_caller_that_leaves_while_the_answer_is_read_keeps_the_key() {
     let service = Service::default();
-    let app = standard(&service);
+    let config = config(clock(), 100).run_max(std::time::Duration::from_millis(20));
+    let app = app(&service, config.clone());
     let dropped = tokio::spawn({
         let app = app.clone();
         async move { post_as(&app, "ann", "k1", "stuck").await }
@@ -294,6 +347,7 @@ async fn a_caller_that_leaves_while_the_answer_is_read_keeps_the_key() {
     service.entered.notified().await;
     dropped.abort();
     assert!(dropped.await.expect_err("aborted").is_cancelled());
+    config.idle().await;
     let second = post_as(&app, "ann", "k1", "stuck").await;
     assert!(second.1.contains("idempotency_not_stored"), "{}", second.1);
     assert_eq!(runs(&service), 1);
@@ -313,7 +367,13 @@ async fn a_client_error_is_an_answer_and_is_replayed() {
 
 #[tokio::test]
 async fn a_cookie_a_stream_or_a_large_answer_is_not_stored_and_says_so() {
-    for (body, length) in [("cookie", 6), ("large", 100), ("stream", 6)] {
+    for (body, length) in [
+        ("cookie", 6),
+        ("large", 100),
+        ("stream", 6),
+        ("no-store", 6),
+        ("marked", 6),
+    ] {
         let service = Service::default();
         let app = app(&service, config(clock(), 100).response_max(50));
         let first = send(&app, request("/items", "ann", "k1", body)).await;
@@ -418,6 +478,213 @@ async fn a_store_full_of_running_requests_refuses_new_keys() {
     assert_eq!(second.0, StatusCode::SERVICE_UNAVAILABLE);
     service.leave.notify_one();
     first.await.expect("first");
+    assert_eq!(runs(&service), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn of_many_equal_calls_at_the_same_moment_exactly_one_runs() {
+    for _ in 0..50 {
+        let service = Service::default();
+        let app = standard(&service);
+        let start = Arc::new(tokio::sync::Barrier::new(8));
+        let calls: Vec<_> = (0..8)
+            .map(|_| {
+                let (app, start) = (app.clone(), Arc::clone(&start));
+                tokio::spawn(async move {
+                    start.wait().await;
+                    post_as(&app, "ann", "k1", "a").await
+                })
+            })
+            .collect();
+        for call in calls {
+            let (status, text) = call.await.expect("call");
+            let first_or_replay = status == StatusCode::CREATED && text == "made 1";
+            assert!(
+                first_or_replay || text.contains("idempotency_in_progress"),
+                "{status} {text}"
+            );
+        }
+        assert_eq!(runs(&service), 1);
+    }
+}
+
+/// Takes keys as the memory store does, and cannot keep an answer or free a key.
+struct CannotWrite(MemoryStore);
+
+impl Store for CannotWrite {
+    async fn begin(&self, key: &Key, fingerprint: Fingerprint) -> Result<Begin, StoreError> {
+        self.0.begin(key, fingerprint).await
+    }
+
+    async fn complete(&self, _: &Claim, _: Option<StoredResponse>) -> Result<(), StoreError> {
+        Err(StoreError("disk full".to_owned()))
+    }
+
+    async fn release(&self, _: &Claim) -> Result<(), StoreError> {
+        Err(StoreError("disk full".to_owned()))
+    }
+
+    fn seal(&self, claim: &Claim, why: Sealed) {
+        self.0.seal(claim, why);
+    }
+}
+
+#[tokio::test]
+async fn a_store_that_cannot_write_never_makes_a_repeat_run() {
+    for (body, status, code) in [
+        ("a", StatusCode::CREATED, "idempotency_not_stored"),
+        (
+            "fail",
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency_outcome_unknown",
+        ),
+    ] {
+        let service = Service::default();
+        let store = CannotWrite(MemoryStore::new(Duration::hours(1), 100, clock()));
+        let app = app(&service, Idempotency::new(Arc::new(store)));
+        let first = send(&app, request("/items", "ann", "k1", body)).await;
+        assert_eq!(first.0, status);
+        assert!(!first.2.contains("disk full"));
+        if status.is_success() {
+            assert_eq!(first.1["idempotency-stored"], "false");
+        }
+        let second = post_as(&app, "ann", "k1", body).await;
+        assert_eq!(second.0, StatusCode::CONFLICT);
+        assert!(second.1.contains(code), "{}", second.1);
+        assert_eq!(runs(&service), 1);
+    }
+}
+
+fn claim(token: u64) -> Claim {
+    Claim {
+        key: Key {
+            caller: Caller::new("ann").expect("a caller"),
+            method: Method::POST,
+            path: "/items".to_owned(),
+            key: "k1".to_owned(),
+        },
+        token,
+    }
+}
+
+#[tokio::test]
+async fn a_run_that_lost_its_key_cannot_end_or_free_the_next_run() {
+    let store = MemoryStore::new(Duration::hours(1), 100, clock());
+    let print = Fingerprint([0; 32]);
+    let begin = async || store.begin(&claim(0).key, print).await.expect("begin");
+    let Begin::Started(old) = begin().await else {
+        panic!("the key is free");
+    };
+    store.release(&claim(old)).await.expect("release");
+    let Begin::Started(new) = begin().await else {
+        panic!("the key is free again");
+    };
+    assert_ne!(old, new);
+
+    store.release(&claim(old)).await.expect("no effect");
+    assert!(matches!(begin().await, Begin::InProgress));
+    store.seal(&claim(old), Sealed::Unknown);
+    assert!(matches!(begin().await, Begin::InProgress));
+    assert!(store.complete(&claim(old), None).await.is_err());
+    assert!(matches!(begin().await, Begin::InProgress));
+
+    store.complete(&claim(new), None).await.expect("complete");
+    assert!(matches!(begin().await, Begin::Sealed(Sealed::NotStored)));
+}
+
+/// `delivery::secret` and `do_not_store` hold on either side of the layer.
+#[tokio::test]
+async fn a_marked_route_is_never_stored_whatever_the_order() {
+    let service = Service::default();
+    let layer = || from_fn_with_state(config(clock(), 100), idempotency::apply::<MemoryStore>);
+    let route = || Router::new().route("/items", post(create));
+    let apps = [
+        route().layer(from_fn(delivery::secret)).layer(layer()),
+        route().layer(layer()).layer(from_fn(delivery::secret)),
+        route()
+            .layer(from_fn(idempotency::do_not_store))
+            .layer(layer()),
+        route()
+            .layer(layer())
+            .layer(from_fn(idempotency::do_not_store)),
+    ];
+    for (index, app) in apps.into_iter().enumerate() {
+        let app = app.with_state(service.clone());
+        let first = send(&app, request("/items", "ann", "k1", "a")).await;
+        assert_eq!(first.0, StatusCode::CREATED, "{index}");
+        assert_eq!(first.1["idempotency-stored"], "false", "{index}");
+        let second = post_as(&app, "ann", "k1", "a").await;
+        assert_eq!(second.0, StatusCode::CONFLICT, "{index}");
+        assert!(second.1.contains("idempotency_not_stored"), "{index}");
+        assert_eq!(runs(&service), index + 1);
+    }
+}
+
+/// With `delivery::apply` inside, every answer arrives as `no-store`: nothing is stored, and nothing runs twice.
+#[tokio::test]
+async fn delivery_inside_the_layer_stores_nothing() {
+    let service = Service::default();
+    let inner = Router::new()
+        .route("/items", post(create))
+        .with_state(service.clone());
+    let wrong = delivery::apply(inner.clone())
+        .layer(from_fn_with_state(config(clock(), 100), idempotency::apply));
+    let right =
+        delivery::apply(inner.layer(from_fn_with_state(config(clock(), 100), idempotency::apply)));
+    let first = send(&wrong, request("/items", "ann", "k1", "a")).await;
+    assert_eq!(first.1["idempotency-stored"], "false");
+    assert_eq!(
+        post_as(&wrong, "ann", "k1", "a").await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(runs(&service), 1);
+    for _ in 0..2 {
+        assert_eq!(post_as(&right, "ann", "k1", "a").await.1, "made 2");
+    }
+}
+
+#[test]
+fn debug_shows_no_stored_header_or_body() {
+    let mut headers = HeaderMap::new();
+    headers.insert("x-token", HeaderValue::from_static("hunter2"));
+    let answer = StoredResponse {
+        status: StatusCode::OK,
+        headers,
+        body: Bytes::from_static(b"hunter3"),
+    };
+    let text = format!("{answer:?} {:?}", Begin::Replay(answer.clone()));
+    assert!(!text.contains("hunter"), "{text}");
+    assert!(!text.contains("x-token"), "{text}");
+}
+
+#[tokio::test]
+async fn a_busy_caller_forgets_only_their_own_keys() {
+    let service = Service::default();
+    let store = MemoryStore::new(Duration::hours(1), 3, clock()).per_caller(2);
+    let app = app(&service, Idempotency::new(Arc::new(store)));
+    assert_eq!(post_as(&app, "ann", "k1", "a").await.1, "made 1");
+    for key in ["b1", "b2", "b3", "b4"] {
+        assert_eq!(post_as(&app, "bob", key, "a").await.0, StatusCode::CREATED);
+    }
+    assert_eq!(post_as(&app, "ann", "k1", "a").await.1, "made 1");
+    // The store is full, and a new caller has nothing of their own to forget.
+    let refused = post_as(&app, "cid", "c1", "a").await;
+    assert_eq!(refused.0, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(post_as(&app, "ann", "k1", "a").await.1, "made 1");
+    assert_eq!(runs(&service), 5);
+}
+
+#[tokio::test]
+async fn headers_over_the_cap_are_not_stored_and_a_long_path_is_refused() {
+    let service = Service::default();
+    let app = app(&service, config(clock(), 100).headers_max(40));
+    let first = send(&app, request("/items", "ann", "k1", "a")).await;
+    assert_eq!(first.0, StatusCode::CREATED);
+    assert_eq!(first.1["idempotency-stored"], "false");
+    // The layer sits on the router's routes, so the fallback answers a long unknown path through it too.
+    let path = format!("/{}", "x".repeat(idempotency::PATH_MAX));
+    let long = send(&app, request(&path, "ann", "k2", "a")).await;
+    assert_eq!(long.0, StatusCode::URI_TOO_LONG);
     assert_eq!(runs(&service), 1);
 }
 
