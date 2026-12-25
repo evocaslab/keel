@@ -510,7 +510,7 @@ fn a_version_tag_depends_on_the_scope_and_the_version() {
     }
     let mut headers = HeaderMap::new();
     assert!(tag.not_modified(&headers).is_none());
-    let sent = tag.clone().into_response().headers()[header::ETAG].clone();
+    let sent = (tag.clone(), ()).into_response().headers()[header::ETAG].clone();
     headers.insert(header::IF_NONE_MATCH, sent);
     let fresh = tag.not_modified(&headers).expect("a match");
     assert_eq!(fresh.status(), StatusCode::NOT_MODIFIED);
