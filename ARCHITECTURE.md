@@ -85,7 +85,7 @@ flowchart TB
     class disk store
 ```
 
-Features and what they pull in: `idempotency` implies `axum` and pulls `sha2` and `tower`; `ids` pulls `uuid`; `shutdown` pulls `tokio`; `telemetry` pulls `tracing`, `tracing-subscriber`,
+Features and what they pull in: `idempotency` implies `axum` and pulls `sha2`, `tokio` and `tower`; `ids` pulls `uuid`; `shutdown` pulls `tokio`; `telemetry` pulls `tracing`, `tracing-subscriber`,
 `getrandom`; `otlp` implies `telemetry` and pulls the `opentelemetry` crates and `reqwest` (rustls, blocking); `axum`
 pulls `axum`, `serde`, `tracing`; `delivery` pulls `axum`, `tower-http` (gzip, brotli), `sha2`, `tracing`; `client` pulls `reqwest` (rustls); `proxy-identity` pulls `axum`, `tower`,
 `tracing`; `cloudflare-access` pulls `proxy-identity`, `client`, `jsonwebtoken` (aws-lc-rs backend, already built for
@@ -104,8 +104,9 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
 - `src/fs.rs` (always): `atomic_write` and `Mode` (temp file, sync, rename). Knows `std` only.
 - `src/window.rs` (always): `FixedWindows`, counts per key in fixed time windows, in memory. Takes a `Clock`; does not
   know what a key stands for.
-- `src/idempotency.rs` (`idempotency`): the `apply` middleware, `Caller`, the `Store` trait, `MemoryStore` and
-  `assert_twice_is_once`. Builds on `error::ApiError` and `clock`; knows no route, user or table.
+- `src/idempotency.rs` (`idempotency`): the `apply` middleware, `Caller`, `Claim`, the `Store` trait, `MemoryStore`,
+  `DoNotStore` (which `delivery::secret` sets too), `NothingDone` and `assert_twice_is_once`. Runs the work in its own `tokio` task.
+  Builds on `error::ApiError` and `clock`; knows no route, user, table or transaction type.
 - `src/ids.rs` (`ids`): `new_id`, `parse_id`, `IdError`. `UUIDv7` only; knows no entity or table.
 - `src/shutdown.rs` (`shutdown`): `signal()` (ctrl-c, SIGTERM) and `drain()`. Knows `tokio`; not the server.
 - `src/telemetry.rs` (`telemetry`): `init`, `filter`, `Style`, request ids, and with `otlp` `init_with_otlp` and
@@ -139,13 +140,15 @@ One: an idempotency key in a `Store` (`src/idempotency.rs`). Otherwise `FixedClo
 ```mermaid
 stateDiagram-v2
     accTitle: Idempotency key
-    accDescr: A free key is taken by the first request. It runs until it answers, which keeps the key, or fails, which frees it. An answered key is forgotten after its lifetime or when the store is full.
+    accDescr: A free key is taken by the first request. It runs until it answers, fails or is stopped, which keeps the key, or says that nothing was done, which frees it. A kept key is forgotten after its lifetime; an answered one also earlier, to make room. A key with an unknown outcome has its own, shorter lifetime and is never forgotten early.
     [*] --> Running: first request
     Running --> Stored: answered
-    Running --> NotStored: cookie, stream or too large
-    Running --> [*]: 5xx, 408, 425, 429, panic, dropped
-    Stored --> [*]: lifetime over, store full
-    NotStored --> [*]: lifetime over, store full
+    Running --> NotStored: secret, cookie, stream or too large
+    Running --> Unknown: panic, 408, 5xx but 503, run_max
+    Running --> [*]: 503, 425, 429, NothingDone
+    Stored --> [*]: lifetime over, room needed
+    NotStored --> [*]: lifetime over, room needed
+    Unknown --> [*]: unknown_lifetime over
 ```
 
 ## Invariants
