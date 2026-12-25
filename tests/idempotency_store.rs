@@ -4,6 +4,7 @@
 //! `docs/idempotency.md` has the SQL of each method.
 
 use std::collections::HashMap;
+use std::future::{Future, ready};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::body::{Body, Bytes, to_bytes};
@@ -104,10 +105,8 @@ impl DatabaseStore {
     fn done_in(transaction: &mut Transaction, claim: Claim) {
         transaction.claims.push(claim);
     }
-}
 
-impl Store for DatabaseStore {
-    async fn begin(&self, key: &Key, fingerprint: Fingerprint) -> Result<Begin, StoreError> {
+    fn take(&self, key: &Key, fingerprint: Fingerprint) -> Result<Begin, StoreError> {
         let now = self.0.clock.now();
         let mut tables = self.0.tables();
         if let Some(row) = tables.keys.get(key) {
@@ -140,11 +139,7 @@ impl Store for DatabaseStore {
         Ok(Begin::Started(token))
     }
 
-    async fn complete(
-        &self,
-        claim: &Claim,
-        answer: Option<StoredResponse>,
-    ) -> Result<(), StoreError> {
+    fn answer(&self, claim: &Claim, answer: Option<StoredResponse>) -> Result<(), StoreError> {
         let mut tables = self.0.tables();
         let row = tables.keys.get_mut(&claim.key);
         let row = row
@@ -154,8 +149,26 @@ impl Store for DatabaseStore {
         row.answer = answer;
         Ok(())
     }
+}
 
-    async fn release(&self, claim: &Claim) -> Result<(), StoreError> {
+impl Store for DatabaseStore {
+    fn begin(
+        &self,
+        key: &Key,
+        fingerprint: Fingerprint,
+    ) -> impl Future<Output = Result<Begin, StoreError>> + Send {
+        ready(self.take(key, fingerprint))
+    }
+
+    fn complete(
+        &self,
+        claim: &Claim,
+        answer: Option<StoredResponse>,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        ready(self.answer(claim, answer))
+    }
+
+    fn release(&self, claim: &Claim) -> impl Future<Output = Result<(), StoreError>> + Send {
         let mut tables = self.0.tables();
         let free = tables
             .keys
@@ -164,7 +177,7 @@ impl Store for DatabaseStore {
         if free {
             tables.keys.remove(&claim.key);
         }
-        Ok(())
+        ready(Ok(()))
     }
 
     /// Nothing to do: a committed key is done, and the lease ends any other.

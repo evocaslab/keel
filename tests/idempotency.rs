@@ -1,5 +1,6 @@
 //! What `keel::idempotency` promises: one effect per key, and every refusal.
 
+use std::future::{Future, ready};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -512,16 +513,24 @@ async fn of_many_equal_calls_at_the_same_moment_exactly_one_runs() {
 struct CannotWrite(MemoryStore);
 
 impl Store for CannotWrite {
-    async fn begin(&self, key: &Key, fingerprint: Fingerprint) -> Result<Begin, StoreError> {
-        self.0.begin(key, fingerprint).await
+    fn begin(
+        &self,
+        key: &Key,
+        fingerprint: Fingerprint,
+    ) -> impl Future<Output = Result<Begin, StoreError>> + Send {
+        self.0.begin(key, fingerprint)
     }
 
-    async fn complete(&self, _: &Claim, _: Option<StoredResponse>) -> Result<(), StoreError> {
-        Err(StoreError("disk full".to_owned()))
+    fn complete(
+        &self,
+        _: &Claim,
+        _: Option<StoredResponse>,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        ready(Err(StoreError("disk full".to_owned())))
     }
 
-    async fn release(&self, _: &Claim) -> Result<(), StoreError> {
-        Err(StoreError("disk full".to_owned()))
+    fn release(&self, _: &Claim) -> impl Future<Output = Result<(), StoreError>> + Send {
+        ready(Err(StoreError("disk full".to_owned())))
     }
 
     fn seal(&self, claim: &Claim, why: Sealed) {
