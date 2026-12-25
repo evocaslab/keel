@@ -5,13 +5,14 @@
 //!
 //! | Mark | For | `Cache-Control` |
 //! | --- | --- | --- |
-//! | none | everything else, errors included | `no-store` |
+//! | none | everything else | `no-store` |
 //! | [`revalidate`] | a `GET` whose body often stays the same | `private, no-cache` and an `ETag`; `304` on a match |
 //! | [`immutable`] | build files with a content hash in the name | `public, max-age=31536000, immutable` |
-//! | [`shell`] | `index.html` and other unhashed files, the same for every caller | `no-cache` |
+//! | [`shell`] | `index.html` and other unhashed files, the same for every caller | `no-cache` and an `ETag` |
 //! | [`secret`] | an answer that carries a token, key or code | `no-store, no-transform`, never compressed |
 //!
-//! A `Cache-Control` a handler sets itself wins over the default.
+//! A `Cache-Control` a handler sets itself wins over the default, and a mark never loosens it: of the two, the
+//! stricter rule holds. Errors (4xx, 5xx) and event streams are `no-store` whatever anybody set.
 //!
 //! ```
 //! use axum::body::Body;
@@ -61,14 +62,16 @@
 //!
 //! A compressed body that holds a secret next to text an attacker chooses can leak the secret through its size
 //! (BREACH). Two rules cover it: [`secret`] keeps an answer uncompressed, and [`apply`] compresses nothing for a
-//! request with a `Cookie` or `Authorization` header that another site or a sibling domain started
-//! (`Sec-Fetch-Site`). A client that does not send `Sec-Fetch-Site` gets only the first rule.
+//! request that another site or a sibling domain started (`Sec-Fetch-Site`). That holds with or without a `Cookie`,
+//! as a proxy or the network can be what signs the caller in. So files that pages of another site load are sent
+//! uncompressed. A client that does not send `Sec-Fetch-Site` gets only the first rule.
 //!
 //! # Behind a proxy
 //!
 //! A proxy that compresses too finds `Content-Encoding` set and leaves the body alone. `no-transform` stops the
 //! proxies that honour it; nginx's `gzip` does not, so switch it off for the routes marked [`secret`].
 
+use std::convert::Infallible;
 use std::fmt::Write as _;
 
 use axum::Router;
@@ -78,7 +81,7 @@ use axum::http::{
     Extensions, HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Version, header,
 };
 use axum::middleware::{Next, from_fn};
-use axum::response::{IntoResponse, Response};
+use axum::response::{IntoResponse, IntoResponseParts, Response, ResponseParts};
 use sha2::{Digest, Sha256};
 use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{Predicate, SizeAbove};
@@ -91,10 +94,8 @@ pub const COMPRESS_FROM: u64 = 1024;
 pub const HASH_UP_TO: u64 = 1024 * 1024;
 
 const NO_STORE: HeaderValue = HeaderValue::from_static("no-store");
-const NO_CACHE: HeaderValue = HeaderValue::from_static("no-cache");
-const PRIVATE_NO_CACHE: HeaderValue = HeaderValue::from_static("private, no-cache");
-const NEVER_CHANGES: HeaderValue = HeaderValue::from_static("public, max-age=31536000, immutable");
 const NO_STORE_NO_TRANSFORM: HeaderValue = HeaderValue::from_static("no-store, no-transform");
+const NEVER_CHANGES: HeaderValue = HeaderValue::from_static("public, max-age=31536000, immutable");
 const EVENT_STREAM: &str = "text/event-stream";
 const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
 const X_ACCEL_BUFFERING: HeaderName = HeaderName::from_static("x-accel-buffering");
@@ -104,10 +105,12 @@ const X_ACCEL_BUFFERING: HeaderName = HeaderName::from_static("x-accel-buffering
 /// - Text, JSON, XML, SVG, JavaScript and WebAssembly of [`COMPRESS_FROM`] bytes or more are compressed with what the
 ///   client accepts (brotli or gzip); everything else, event streams included, is passed on as it comes. A service
 ///   that turns on `compression-zstd` in its own `tower-http` dependency of the same version gets zstd too.
-/// - An event stream also gets `X-Accel-Buffering: no`, so nginx does not hold it back.
-/// - An answer with `Set-Cookie` that a shared cache could store becomes `no-store`.
-/// - The strong `ETag` of a compressed answer that may be stored becomes weak, as its bytes are no longer the ones
-///   the tag named. The tag of a `no-store` answer stays, for a client that sends it back in `If-Match`.
+/// - No request fails for its `Accept-Encoding`: a client that refuses every coding gets the plain body, not a `406`.
+/// - A handler's strong `ETag` is never changed, so it works in `If-Match` at every size. An answer that has one and
+///   may be stored is not compressed, as a strong tag names exact bytes.
+/// - An event stream is `no-store` and gets `X-Accel-Buffering: no`, so nginx does not hold it back.
+/// - An error is `no-store`, and so is an answer with `Set-Cookie` that a shared cache could store.
+/// - A `private` answer that may be stored gets `Vary: cookie, authorization`.
 pub fn apply<S>(router: Router<S>) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
@@ -120,95 +123,112 @@ where
 /// Marks reads whose answer often stays the same: `private, no-cache`, an `ETag` and `304` on a match.
 ///
 /// Only a `200` to a `GET` is tagged. The tag is the hash of the body, so the handler still runs and only the bytes
-/// are saved; a handler that knows a version sets a [`VersionTag`] and saves the work too. A handler's own `ETag` is
-/// kept, and an answer whose handler said `no-store` is left alone.
+/// are saved; a handler that knows a version answers with a [`VersionTag`] and saves the work too.
+///
+/// An `ETag` the handler set in any other way says nothing about who asked: two people's rows can both be at "v3".
+/// Such an answer is passed on as it is (`no-store` by default) and never becomes a `304`. The same goes for an answer
+/// whose handler said `no-store`.
 pub async fn revalidate(request: Request, next: Next) -> Response {
     let method = request.method().clone();
-    let asked = request.headers().get_all(header::IF_NONE_MATCH);
-    let asked: Vec<HeaderValue> = asked.iter().cloned().collect();
+    let asked = if_none_match(request.headers());
     let mut response = next.run(request).await;
-    if response.status() != StatusCode::OK
-        || has_directive(response.headers(), "no-store")
-        || is_event_stream(response.headers())
+    let headers = response.headers();
+    let tag = headers.get(header::ETAG);
+    let scoped =
+        tag.is_some() && response.extensions().get::<VersionTag>().map(|own| &own.0) == tag;
+    if !matches!(method, Method::GET | Method::HEAD)
+        || response.status() != StatusCode::OK
+        || has_directive(headers, "no-store")
+        || is_event_stream(headers)
+        || (tag.is_some() && !scoped)
     {
         return response;
     }
-    if method == Method::HEAD {
-        // The body is already gone, so its hash would not be the one of the `GET`.
-        response
-            .headers_mut()
-            .insert(header::CACHE_CONTROL, PRIVATE_NO_CACHE);
-        return response;
-    }
-    if method != Method::GET {
-        return response;
-    }
-    if !response.headers().contains_key(header::ETAG) {
-        let known = response.body().size_hint().exact();
-        let Some(length) = known.filter(|length| *length <= HASH_UP_TO) else {
+    let policy = checked_on_use(headers, true);
+    // The body of a `HEAD` is already gone, so its hash would not be the one of the `GET`.
+    if method == Method::GET && !scoped {
+        response = match with_body_tag(response).await {
+            Ok(tagged) => tagged,
+            Err(cause) => return broken_body(&cause),
+        };
+        if !response.headers().contains_key(header::ETAG) {
             return response;
-        };
-        let (mut parts, body) = response.into_parts();
-        let limit = usize::try_from(length).unwrap_or(usize::MAX);
-        let bytes = match to_bytes(body, limit).await {
-            Ok(bytes) => bytes,
-            Err(cause) => {
-                tracing::error!(%cause, "the body of a revalidated answer failed");
-                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-            }
-        };
-        if let Some(tag) = weak_tag(&Sha256::digest(&bytes)) {
-            parts.headers.insert(header::ETAG, tag);
         }
-        response = Response::from_parts(parts, Body::from(bytes));
     }
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, PRIVATE_NO_CACHE);
-    match response.headers().get(header::ETAG) {
-        Some(tag) if names(asked.iter(), tag) => {
-            let mut fresh = not_modified(tag.clone());
-            // A 304 updates the stored answer's headers, so the cookies and the rest of the policy go with it.
-            for (name, value) in response.headers() {
-                if name == header::SET_COOKIE || name == header::VARY {
-                    fresh.headers_mut().append(name, value.clone());
-                }
-            }
-            fresh
-        }
-        _ => response,
-    }
+    response.headers_mut().insert(header::CACHE_CONTROL, policy);
+    unless_known(response, &asked)
 }
 
 /// Marks files that never change under their name (a content hash is part of it): cached for a year.
 ///
 /// Only a found file gets that. A miss, an error and an HTML page (a single-page app's fallback answering for a file
-/// that a deploy removed) are `no-store`, or the wrong answer would stay for a year.
+/// that a deploy removed) are `no-store`, or the wrong answer would stay for a year. A `Cache-Control` that the inner
+/// service set stays, as every other policy is stricter than this one.
 pub async fn immutable(request: Request, next: Next) -> Response {
-    file(NEVER_CHANGES, false, request, next).await
-}
-
-/// Marks `index.html` and other files without a hash in their name: stored, but checked on every use, so a deploy is
-/// seen at once. For content that is the same for every caller; a page with personal data keeps the default.
-pub async fn shell(request: Request, next: Next) -> Response {
-    file(NO_CACHE, true, request, next).await
-}
-
-async fn file(policy: HeaderValue, html: bool, request: Request, next: Next) -> Response {
     let read = matches!(*request.method(), Method::GET | Method::HEAD);
     let mut response = next.run(request).await;
     let found = matches!(
         response.status(),
         StatusCode::OK | StatusCode::PARTIAL_CONTENT | StatusCode::NOT_MODIFIED
     );
-    let page = media_type(response.headers()).is_some_and(|kind| kind == "text/html");
-    let policy = if read && found && (html || !page) {
-        policy
-    } else {
-        NO_STORE
-    };
-    response.headers_mut().insert(header::CACHE_CONTROL, policy);
+    let headers = response.headers_mut();
+    let page = media_type(headers).is_some_and(|kind| kind == "text/html");
+    if !read || !found || page {
+        forbid_storing(headers);
+    } else if !headers.contains_key(header::CACHE_CONTROL) {
+        headers.insert(header::CACHE_CONTROL, NEVER_CHANGES);
+        // A file is not saved with `If-Match`; the weak tag lets it be compressed.
+        weaken_tag(headers);
+    }
     response
+}
+
+/// Marks `index.html` and other files without a hash in their name: stored, but checked on every use, so a deploy is
+/// seen at once. For content that is the same for every caller; a page with personal data keeps the default.
+///
+/// The `ETag` is the hash of the body, in place of the file server's tag and `Last-Modified`: those come from the
+/// file's time and size, and an image build that sets all times alike would keep an old page of the same length alive.
+/// A file over [`HASH_UP_TO`] gets no tag and is sent whole each time.
+pub async fn shell(mut request: Request, next: Next) -> Response {
+    let method = request.method().clone();
+    let read = matches!(method, Method::GET | Method::HEAD);
+    let asked = if_none_match(request.headers());
+    if read {
+        // The conditions are answered here: the file server would compare them with its own tag and time.
+        let headers = request.headers_mut();
+        for condition in [
+            header::IF_NONE_MATCH,
+            header::IF_MODIFIED_SINCE,
+            header::IF_MATCH,
+            header::IF_UNMODIFIED_SINCE,
+        ] {
+            headers.remove(condition);
+        }
+        if headers.remove(header::IF_RANGE).is_some() {
+            headers.remove(header::RANGE);
+        }
+    }
+    let mut response = next.run(request).await;
+    let status = response.status();
+    let headers = response.headers_mut();
+    if !read || !matches!(status, StatusCode::OK | StatusCode::PARTIAL_CONTENT) {
+        forbid_storing(headers);
+        return response;
+    }
+    if has_directive(headers, "no-store") {
+        return response;
+    }
+    let policy = checked_on_use(headers, false);
+    headers.insert(header::CACHE_CONTROL, policy);
+    headers.remove(header::LAST_MODIFIED);
+    headers.remove(header::ETAG);
+    if method != Method::GET || status != StatusCode::OK {
+        return response;
+    }
+    match with_body_tag(response).await {
+        Ok(tagged) => unless_known(tagged, &asked),
+        Err(cause) => broken_body(&cause),
+    }
 }
 
 /// Marks answers that carry a secret (a token, a recovery code, a CSRF value): never stored, never compressed.
@@ -221,34 +241,38 @@ pub async fn secret(request: Request, next: Next) -> Response {
 }
 
 /// An `ETag` made from a version the service already knows (a row version, a change counter), so a match is answered
-/// before the work is done. For a handler under [`revalidate`]:
+/// before the work is done. For a handler under [`revalidate`]; put it first in the answer, it sets the header:
 ///
 /// ```
 /// use axum::Json;
-/// use axum::http::{HeaderMap, header};
+/// use axum::http::HeaderMap;
 /// use axum::response::{IntoResponse, Response};
 /// use keel::delivery::VersionTag;
 ///
 /// async fn items(headers: HeaderMap) -> Response {
 ///     let (caller, version) = ("user-1", 7); // after the permission check, from a cheap read
-///     let tag = VersionTag::new(&[caller, "en"], version);
+///     let tag = VersionTag::new(caller, &["en"], version);
 ///     if let Some(fresh) = tag.not_modified(&headers) {
 ///         return fresh;
 ///     }
-///     ([(header::ETAG, tag.value())], Json(vec![1, 2, 3])).into_response()
+///     (tag, Json(vec![1, 2, 3])).into_response()
 /// }
 /// ```
+///
+/// It is weak, so it is no use in `If-Match`; an edit needs a version of its own, in the body for example.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VersionTag(HeaderValue);
 
 impl VersionTag {
-    /// A tag for `version` within `scope`: everything beside the URL and the version that changes the body, the
-    /// caller first (then role, language, build). Without the caller, the next person to sign in on the same
-    /// browser could be told that the previous person's stored answer is still right.
+    /// A tag for what `caller` sees at `version`. `scope` is everything else beside the URL that changes the body
+    /// (role, language, build).
+    ///
+    /// `caller` is the signed-in person's id. Without it, the next person to sign in on the same browser could be
+    /// told that the previous person's stored answer is still right.
     #[must_use]
-    pub fn new(scope: &[&str], version: u64) -> Self {
+    pub fn new(caller: &str, scope: &[&str], version: u64) -> Self {
         let mut hash = Sha256::new();
-        for part in scope {
+        for part in std::iter::once(&caller).chain(scope) {
             // The length keeps ["ab", "c"] and ["a", "bc"] apart.
             hash.update(part.len().to_le_bytes());
             hash.update(part.as_bytes());
@@ -258,26 +282,83 @@ impl VersionTag {
         Self(weak_tag(&hash.finalize()).unwrap_or(HeaderValue::from_static("W/\"\"")))
     }
 
-    /// The `ETag` header value.
-    #[must_use]
-    pub fn value(&self) -> HeaderValue {
-        self.0.clone()
-    }
-
     /// The `304` answer when the request's `If-None-Match` names this tag. Check the caller's permission first.
     #[must_use]
     pub fn not_modified(&self, request: &HeaderMap) -> Option<Response> {
+        let policy = checked_on_use(&HeaderMap::new(), true);
         names(request.get_all(header::IF_NONE_MATCH).iter(), &self.0)
-            .then(|| not_modified(self.value()))
+            .then(|| not_modified(self.0.clone(), policy))
     }
 }
 
-fn not_modified(tag: HeaderValue) -> Response {
+impl IntoResponseParts for VersionTag {
+    type Error = Infallible;
+
+    /// Sets the `ETag`, and tells [`revalidate`] that this one depends on the caller.
+    fn into_response_parts(self, mut parts: ResponseParts) -> Result<ResponseParts, Self::Error> {
+        parts.headers_mut().insert(header::ETAG, self.0.clone());
+        parts.extensions_mut().insert(self);
+        Ok(parts)
+    }
+}
+
+/// The request's `If-None-Match` values, kept for after the handler took the request.
+fn if_none_match(headers: &HeaderMap) -> Vec<HeaderValue> {
+    let asked = headers.get_all(header::IF_NONE_MATCH);
+    asked.iter().cloned().collect()
+}
+
+/// `response` with the hash of its body as `ETag`, or unchanged when the body is over [`HASH_UP_TO`] or of unknown
+/// length.
+async fn with_body_tag(response: Response) -> Result<Response, axum::Error> {
+    let stated = response.headers().get(header::CONTENT_LENGTH);
+    let stated = stated.and_then(|length| length.to_str().ok()?.parse().ok());
+    let length = response.body().size_hint().exact().or(stated);
+    if length.is_none_or(|length: u64| length > HASH_UP_TO) {
+        return Ok(response);
+    }
+    let (mut parts, body) = response.into_parts();
+    let limit = usize::try_from(HASH_UP_TO).unwrap_or(usize::MAX);
+    let bytes = to_bytes(body, limit).await?;
+    if let Some(tag) = weak_tag(&Sha256::digest(&bytes)) {
+        parts.headers.insert(header::ETAG, tag);
+    }
+    Ok(Response::from_parts(parts, Body::from(bytes)))
+}
+
+fn broken_body(cause: &axum::Error) -> Response {
+    tracing::error!(%cause, "the body of an answer failed while it was hashed");
+    StatusCode::INTERNAL_SERVER_ERROR.into_response()
+}
+
+/// `response`, or its `304` when `asked` names its tag.
+fn unless_known(response: Response, asked: &[HeaderValue]) -> Response {
+    let headers = response.headers();
+    let (Some(tag), Some(policy)) = (
+        headers.get(header::ETAG),
+        headers.get(header::CACHE_CONTROL),
+    ) else {
+        return response;
+    };
+    if !names(asked.iter(), tag) {
+        return response;
+    }
+    let mut fresh = not_modified(tag.clone(), policy.clone());
+    // A 304 updates the stored answer's headers, so the cookies and the rest of the policy go with it.
+    for (name, value) in headers {
+        if name == header::SET_COOKIE || name == header::VARY {
+            fresh.headers_mut().append(name, value.clone());
+        }
+    }
+    fresh
+}
+
+fn not_modified(tag: HeaderValue, policy: HeaderValue) -> Response {
     (
         StatusCode::NOT_MODIFIED,
         [
             (header::ETAG, tag),
-            (header::CACHE_CONTROL, PRIVATE_NO_CACHE),
+            (header::CACHE_CONTROL, policy),
             // What the `200` says once `apply` compressed it.
             (header::VARY, HeaderValue::from_static("accept-encoding")),
         ],
@@ -312,52 +393,86 @@ fn names<'a>(mut asked: impl Iterator<Item = &'a HeaderValue>, tag: &HeaderValue
 
 /// The outermost step: what the request may ask for, and the headers no inner layer decided.
 async fn defaults(mut request: Request, next: Next) -> Response {
-    if started_elsewhere_with_credentials(request.headers()) {
+    if started_elsewhere(request.headers()) {
         request.headers_mut().remove(header::ACCEPT_ENCODING);
+    } else {
+        allow_plain(request.headers_mut());
     }
     let mut response = next.run(request).await;
+    let status = response.status();
     let headers = response.headers_mut();
-    let shared_may_store =
-        !has_directive(headers, "private") && !has_directive(headers, "no-store");
-    if !headers.contains_key(header::CACHE_CONTROL)
-        || (headers.contains_key(header::SET_COOKIE) && shared_may_store)
+    let events = is_event_stream(headers);
+    if events
+        || status.is_client_error()
+        || status.is_server_error()
+        || !headers.contains_key(header::CACHE_CONTROL)
+        || (headers.contains_key(header::SET_COOKIE) && !has_directive(headers, "private"))
     {
-        headers.insert(header::CACHE_CONTROL, NO_STORE);
+        forbid_storing(headers);
     }
-    if is_event_stream(headers) {
+    if events {
         headers
             .entry(X_ACCEL_BUFFERING)
             .or_insert(HeaderValue::from_static("no"));
     }
-    if headers.contains_key(header::CONTENT_ENCODING) && !has_directive(headers, "no-store") {
-        let weak = headers
-            .get(header::ETAG)
-            .and_then(|tag| tag.to_str().ok())
-            .filter(|tag| !tag.starts_with("W/"))
-            .and_then(|tag| HeaderValue::from_str(&format!("W/{tag}")).ok());
-        if let Some(weak) = weak {
-            headers.insert(header::ETAG, weak);
-        }
+    if has_directive(headers, "private") && !has_directive(headers, "no-store") {
+        vary_on(headers, &header::COOKIE);
+        vary_on(headers, &header::AUTHORIZATION);
     }
     response
 }
 
-/// Did another site, or a sibling domain, make the browser send this request with the user's credentials?
-fn started_elsewhere_with_credentials(headers: &HeaderMap) -> bool {
-    let elsewhere = headers
+/// Did another site, or a sibling domain, make the browser send this request?
+fn started_elsewhere(headers: &HeaderMap) -> bool {
+    headers
         .get(SEC_FETCH_SITE)
         .and_then(|site| site.to_str().ok())
         .is_some_and(|site| {
             site.eq_ignore_ascii_case("cross-site") || site.eq_ignore_ascii_case("same-site")
-        });
-    elsewhere
-        && (headers.contains_key(header::COOKIE) || headers.contains_key(header::AUTHORIZATION))
+        })
 }
 
-/// The compression predicate: a known text type that nobody marked `no-transform`. A list of what shrinks, so a new
-/// binary or streaming type is passed on by default.
+/// Makes the plain body acceptable as the last choice. Without it, tower-http turns the answer to a request such as
+/// `identity;q=0` into a `406` after the handler already did its work.
+fn allow_plain(headers: &mut HeaderMap) {
+    if !headers.contains_key(header::ACCEPT_ENCODING) {
+        return;
+    }
+    let mut list = String::new();
+    for value in headers.get_all(header::ACCEPT_ENCODING) {
+        for one in value.to_str().unwrap_or_default().split(',') {
+            if !refuses_plain(one) {
+                list.push_str(one);
+                list.push(',');
+            }
+        }
+    }
+    list.push_str("identity;q=0.001");
+    if let Ok(list) = HeaderValue::from_str(&list) {
+        headers.insert(header::ACCEPT_ENCODING, list);
+    }
+}
+
+/// Is this item of an `Accept-Encoding` list `identity` with a weight of zero?
+fn refuses_plain(item: &str) -> bool {
+    let Some((coding, weight)) = item.split_once(';') else {
+        return false;
+    };
+    let zero = weight
+        .split_once('=')
+        .is_some_and(|(_, weight)| weight.trim().chars().all(|c| matches!(c, '0' | '.')));
+    coding.trim().eq_ignore_ascii_case("identity") && zero
+}
+
+/// The compression predicate: a known text type that nobody marked `no-transform`, without a strong tag that a cache
+/// could keep. A list of what shrinks, so a new binary or streaming type is passed on by default.
 fn shrinks(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) -> bool {
-    if has_directive(headers, "no-transform") {
+    let strong = headers
+        .get(header::ETAG)
+        .is_some_and(|tag| !tag.as_bytes().starts_with(b"W/"));
+    // No policy yet means `no-store`, which `defaults` adds after this step.
+    let stored = headers.contains_key(header::CACHE_CONTROL) && !has_directive(headers, "no-store");
+    if has_directive(headers, "no-transform") || (strong && stored) {
         return false;
     }
     media_type(headers).is_some_and(|kind| {
@@ -397,4 +512,56 @@ fn has_directive(headers: &HeaderMap, directive: &str) -> bool {
                 .next()
                 .is_some_and(|name| name.trim().eq_ignore_ascii_case(directive))
         })
+}
+
+/// "Ask before each use", with what the answer already says about `private` and `no-transform`.
+fn checked_on_use(headers: &HeaderMap, private: bool) -> HeaderValue {
+    HeaderValue::from_static(
+        match (
+            private || has_directive(headers, "private"),
+            has_directive(headers, "no-transform"),
+        ) {
+            (true, true) => "private, no-cache, no-transform",
+            (true, false) => "private, no-cache",
+            (false, true) => "no-cache, no-transform",
+            (false, false) => "no-cache",
+        },
+    )
+}
+
+/// `no-store`, keeping a `no-transform` that is already there.
+fn forbid_storing(headers: &mut HeaderMap) {
+    if has_directive(headers, "no-store") {
+        return;
+    }
+    let policy = if has_directive(headers, "no-transform") {
+        NO_STORE_NO_TRANSFORM
+    } else {
+        NO_STORE
+    };
+    headers.insert(header::CACHE_CONTROL, policy);
+}
+
+fn weaken_tag(headers: &mut HeaderMap) {
+    let weak = headers
+        .get(header::ETAG)
+        .and_then(|tag| tag.to_str().ok())
+        .filter(|tag| !tag.starts_with("W/"))
+        .and_then(|tag| HeaderValue::from_str(&format!("W/{tag}")).ok());
+    if let Some(weak) = weak {
+        headers.insert(header::ETAG, weak);
+    }
+}
+
+/// Adds `name` to `Vary` unless it is there.
+fn vary_on(headers: &mut HeaderMap, name: &HeaderName) {
+    let listed = headers
+        .get_all(header::VARY)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|one| one.trim() == "*" || one.trim().eq_ignore_ascii_case(name.as_str()));
+    if !listed {
+        headers.append(header::VARY, HeaderValue::from(name.clone()));
+    }
 }

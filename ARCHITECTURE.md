@@ -116,7 +116,7 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
   `error::ApiError`; knows no route or domain.
 - `src/delivery.rs` (`delivery`): `apply` (compression, the `no-store` default), the marks `revalidate`, `immutable`,
   `shell` and `secret`, `VersionTag`. Compression is tower-http's; serving files stays with the service. Knows no
-  route, session or user: the caller is a string in `VersionTag`'s scope.
+  route, session or user: the caller is a string that `VersionTag` hashes.
 - `src/http.rs` (`client`): `ClientConfig`, `client`, `read_capped`, `BodyError`, `strip_url`. Timeouts are required (`streaming`: an idle limit, no total one), redirects refused unless same origin; knows `reqwest` only.
 - `src/proxy_identity.rs` (`proxy-identity`): `VerifiedProxyIdentity`, `Verdict`, `Provider`, `StripIdentityHeadersLayer`, `ProxyIdentityLayer`, `TailscaleServe`, and with `cloudflare-access` (`src/proxy_identity/cloudflare.rs`) `CloudflareAccess`, `CloudflareAccessConfig`. Strips spoofable proxy identity headers and verifies proxy-terminated identity; knows no session, user table or route policy.
 
@@ -148,7 +148,8 @@ Each is enforced by `tests/architecture.rs` unless noted.
   `features_gate_the_optional_modules`.)
 - A 500 never leaks its cause, and a `Secret` never prints: pinned by `tests/practices.rs` and the unit tests in
   `src/config.rs`.
-- With `delivery::apply`, an answer nobody marked is `no-store`, and only a found, non-HTML file is `immutable`. (Tests:
+- With `delivery::apply`, an answer nobody marked is `no-store`, and only a found, non-HTML file is `immutable`; a `304`
+  comes only from a hash of the body or a `VersionTag`, and a mark never loosens a handler's own policy. (Tests:
   `tests/delivery.rs`.)
 - The guards are strict by default but not applied by default: `CsrfGuard::new()` checks Origin and `Sec-Fetch-Site`,
   and `SecurityHeaders::new()` sets nosniff, DENY framing, `no-referrer` and `DEFAULT_CSP` with HSTS off; a service

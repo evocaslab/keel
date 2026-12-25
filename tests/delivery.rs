@@ -1,6 +1,8 @@
 //! What `keel::delivery` promises: one test per default and per risk.
 
 use std::convert::Infallible;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::Router;
@@ -9,7 +11,7 @@ use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use axum::middleware::from_fn;
 use axum::response::sse::{Event, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use futures_util::{StreamExt, stream};
 use keel::delivery::{self, COMPRESS_FROM, HASH_UP_TO, VersionTag};
 use tower::ServiceExt;
@@ -38,6 +40,15 @@ async fn read(app: &Router, path: &str, headers: &[(&str, &str)]) -> Response {
 
 fn text(response: &Response, name: header::HeaderName) -> Option<&str> {
     response.headers().get(name).and_then(|v| v.to_str().ok())
+}
+
+/// Every name in every `Vary` line.
+fn vary(response: &Response) -> Vec<String> {
+    let lines = response.headers().get_all(header::VARY).iter();
+    lines
+        .flat_map(|line| line.to_str().expect("text").split(','))
+        .map(|name| name.trim().to_owned())
+        .collect()
 }
 
 async fn body(response: Response) -> Vec<u8> {
@@ -109,7 +120,83 @@ async fn a_shared_cache_never_stores_an_answer_that_sets_a_cookie() {
     assert_eq!(text(&response, header::CACHE_CONTROL), Some("no-store"));
 }
 
+#[tokio::test]
+async fn an_error_is_never_stored_whatever_the_handler_said() {
+    for status in [StatusCode::NOT_FOUND, StatusCode::INTERNAL_SERVER_ERROR] {
+        let app = plain(move || (status, [(header::CACHE_CONTROL, YEAR)], "sorry"));
+        let response = read(&app, "/", &[]).await;
+        assert_eq!(response.status(), status);
+        assert_eq!(text(&response, header::CACHE_CONTROL), Some("no-store"));
+    }
+}
+
+#[tokio::test]
+async fn a_private_answer_that_may_be_stored_varies_by_credentials() {
+    let own = plain(|| ([(header::CACHE_CONTROL, "private, max-age=60")], "mine"));
+    let response = read(&own, "/", &[]).await;
+    assert_eq!(vary(&response), ["cookie", "authorization"]);
+
+    let listed = [
+        (header::CACHE_CONTROL, "private, max-age=60"),
+        (header::VARY, "Cookie"),
+    ];
+    let listed = plain(move || (listed.clone(), "mine"));
+    let response = read(&listed, "/", &[]).await;
+    assert_eq!(vary(&response), ["Cookie", "authorization"]);
+
+    let app = marked(|| "body");
+    let first = read(&app, "/", &[]).await;
+    assert_eq!(vary(&first), ["cookie", "authorization"]);
+    let tag = text(&first, header::ETAG).expect("tag").to_owned();
+    let again = read(&app, "/", &[("if-none-match", &tag)]).await;
+    assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
+    assert_eq!(vary(&again), ["accept-encoding", "cookie", "authorization"]);
+}
+
 // compression
+
+#[tokio::test]
+async fn no_request_fails_for_its_accept_encoding() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&calls);
+    let site = Site::new("encodings");
+    let app = delivery::apply(Router::new().route(
+        "/save",
+        post(async move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+            (JSON, big())
+        }),
+    ));
+    let refusals = [
+        "identity;q=0",
+        "identity; q=0.000",
+        "IDENTITY;Q=0",
+        "*;q=0",
+        "gzip;q=0, identity;q=0",
+        "identity;q=0, *;q=0",
+    ];
+    for refusal in refusals {
+        let asked = [("accept-encoding", refusal)];
+        let saved = ask(&app, Method::POST, "/save", &asked).await;
+        assert_eq!(saved.status(), StatusCode::OK, "{refusal}");
+        assert_eq!(text(&saved, header::CONTENT_ENCODING), None, "{refusal}");
+        assert_eq!(body(saved).await, big().into_bytes());
+        let script = read(&site.app(), "/assets/app-1a2b.js", &asked).await;
+        assert_eq!(script.status(), StatusCode::OK, "{refusal}");
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), refusals.len());
+
+    // What the client does accept still counts.
+    for (accepted, coding) in [
+        ("gzip, identity;q=0", Some("gzip")),
+        ("br;q=0.5, gzip;q=0.9", Some("gzip")),
+        ("identity, gzip;q=0.5", None),
+    ] {
+        let asked = [("accept-encoding", accepted)];
+        let saved = ask(&app, Method::POST, "/save", &asked).await;
+        assert_eq!(text(&saved, header::CONTENT_ENCODING), coding, "{accepted}");
+    }
+}
 
 #[tokio::test]
 async fn big_json_is_compressed_with_what_the_client_accepts() {
@@ -168,7 +255,7 @@ async fn a_secret_answer_is_never_compressed_or_stored() {
 }
 
 #[tokio::test]
-async fn a_signed_in_request_from_another_site_is_not_compressed() {
+async fn a_request_from_another_site_is_not_compressed() {
     let app = plain(|| (JSON, big()));
     for (headers, compressed) in [
         (
@@ -191,7 +278,10 @@ async fn a_signed_in_request_from_another_site_is_not_compressed() {
             vec![GZIP, ("cookie", "s=1"), ("sec-fetch-site", "same-origin")],
             true,
         ),
-        (vec![GZIP, ("sec-fetch-site", "cross-site")], true),
+        // No credentials to see: a proxy or the network may still sign the caller in.
+        (vec![GZIP, ("sec-fetch-site", "cross-site")], false),
+        (vec![GZIP, ("sec-fetch-site", "same-site")], false),
+        (vec![GZIP, ("sec-fetch-site", "none")], true),
         (vec![GZIP, ("cookie", "s=1")], true),
     ] {
         let response = read(&app, "/", &headers).await;
@@ -216,6 +306,29 @@ async fn a_version_tag_for_if_match_survives_compression() {
     assert_eq!(text(&response, header::ETAG), Some("\"v3\""));
 }
 
+#[tokio::test]
+async fn a_strong_tag_is_never_weakened_at_any_size() {
+    for policy in ["private, no-cache", "public, max-age=60", "no-store"] {
+        for content in ["{}".to_owned(), big()] {
+            let answer = move || {
+                let headers = [
+                    (header::CONTENT_TYPE, "application/json"),
+                    (header::CACHE_CONTROL, policy),
+                    (header::ETAG, "\"v3\""),
+                ];
+                (headers, content.clone())
+            };
+            for app in [plain(answer.clone()), marked(answer)] {
+                let response = read(&app, "/", &[GZIP]).await;
+                assert_eq!(text(&response, header::ETAG), Some("\"v3\""), "{policy}");
+                // The same strong tag must not name two different bodies in a cache.
+                let coded = response.headers().contains_key(header::CONTENT_ENCODING);
+                assert!(!coded || policy == "no-store", "{policy}");
+            }
+        }
+    }
+}
+
 // event streams
 
 #[tokio::test]
@@ -238,6 +351,8 @@ async fn an_event_stream_is_neither_compressed_nor_held_back() {
         let response = response.await.expect("the headers arrive at once");
         assert_eq!(text(&response, header::CONTENT_ENCODING), None);
         assert_eq!(text(&response, header::ETAG), None);
+        // axum's `Sse` says `no-cache`, which would let a cache keep it.
+        assert_eq!(text(&response, header::CACHE_CONTROL), Some("no-store"));
         assert_eq!(response.headers()["x-accel-buffering"], "no");
         let mut chunks = response.into_body().into_data_stream();
         let chunk = tokio::time::timeout(limit, chunks.next()).await;
@@ -304,6 +419,46 @@ async fn another_callers_body_never_matches_the_first_callers_tag() {
 }
 
 #[tokio::test]
+async fn a_handlers_own_tag_never_confirms_another_callers_answer() {
+    // Both rows are at version 3; only the body tells them apart.
+    let app = delivery::apply(
+        Router::new()
+            .route(
+                "/me",
+                get(|headers: HeaderMap| async move {
+                    let who = headers[header::COOKIE].as_bytes().to_vec();
+                    ([(header::ETAG, "\"v3\"")], who)
+                }),
+            )
+            .route_layer(from_fn(delivery::revalidate)),
+    );
+    let ann = read(&app, "/me", &[("cookie", "ann")]).await;
+    let tag = text(&ann, header::ETAG).expect("tag").to_owned();
+    assert_eq!(text(&ann, header::CACHE_CONTROL), Some("no-store"));
+    let asked = [("cookie", "bob"), ("if-none-match", tag.as_str())];
+    let bob = read(&app, "/me", &asked).await;
+    assert_eq!(bob.status(), StatusCode::OK);
+    assert_eq!(body(bob).await, b"bob");
+}
+
+#[tokio::test]
+async fn a_mark_keeps_a_handlers_no_transform() {
+    let app = marked(|| {
+        let headers = [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, "no-transform"),
+        ];
+        (headers, big())
+    });
+    let response = read(&app, "/", &[GZIP]).await;
+    assert_eq!(text(&response, header::CONTENT_ENCODING), None);
+    assert_eq!(
+        text(&response, header::CACHE_CONTROL),
+        Some("private, no-cache, no-transform")
+    );
+}
+
+#[tokio::test]
 async fn a_body_over_the_limit_or_marked_no_store_is_not_tagged() {
     let limit = usize::try_from(HASH_UP_TO).expect("fits");
     let long = marked(move || "a".repeat(limit + 1));
@@ -343,23 +498,24 @@ async fn a_304_keeps_the_answers_cookies() {
 
 #[test]
 fn a_version_tag_depends_on_the_scope_and_the_version() {
-    let tag = VersionTag::new(&["ann", "en"], 7);
-    assert_eq!(tag, VersionTag::new(&["ann", "en"], 7));
+    let tag = VersionTag::new("ann", &["en"], 7);
+    assert_eq!(tag, VersionTag::new("ann", &["en"], 7));
     for other in [
-        VersionTag::new(&["bob", "en"], 7),
-        VersionTag::new(&["ann", "en"], 8),
-        VersionTag::new(&["anne", "n"], 7),
-        VersionTag::new(&["en", "ann"], 7),
+        VersionTag::new("bob", &["en"], 7),
+        VersionTag::new("ann", &["en"], 8),
+        VersionTag::new("anne", &["n"], 7),
+        VersionTag::new("en", &["ann"], 7),
     ] {
         assert_ne!(tag, other);
     }
     let mut headers = HeaderMap::new();
     assert!(tag.not_modified(&headers).is_none());
-    headers.insert(header::IF_NONE_MATCH, tag.value());
+    let sent = tag.clone().into_response().headers()[header::ETAG].clone();
+    headers.insert(header::IF_NONE_MATCH, sent);
     let fresh = tag.not_modified(&headers).expect("a match");
     assert_eq!(fresh.status(), StatusCode::NOT_MODIFIED);
     assert!(
-        VersionTag::new(&["bob", "en"], 7)
+        VersionTag::new("bob", &["en"], 7)
             .not_modified(&headers)
             .is_none()
     );
@@ -367,23 +523,24 @@ fn a_version_tag_depends_on_the_scope_and_the_version() {
 
 #[tokio::test]
 async fn a_version_tag_answers_304_before_the_work() {
-    let tag = VersionTag::new(&["ann"], 7);
-    let handler_tag = tag.clone();
+    let tag = VersionTag::new("ann", &[], 7);
     let app = delivery::apply(
         Router::new()
             .route(
                 "/",
                 get(async move |headers: HeaderMap| {
-                    handler_tag.not_modified(&headers).unwrap_or_else(|| {
-                        ([(header::ETAG, handler_tag.value())], "the work").into_response()
-                    })
+                    tag.not_modified(&headers)
+                        .unwrap_or_else(|| (tag.clone(), "the work").into_response())
                 }),
             )
             .route_layer(from_fn(delivery::revalidate)),
     );
     let first = read(&app, "/", &[]).await;
+    assert_eq!(
+        text(&first, header::CACHE_CONTROL),
+        Some("private, no-cache")
+    );
     let sent = text(&first, header::ETAG).expect("tag").to_owned();
-    assert_eq!(tag.value(), sent.as_str());
     let again = read(&app, "/", &[("if-none-match", &sent)]).await;
     assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
     assert_eq!(
@@ -443,7 +600,89 @@ async fn hashed_files_are_immutable_and_the_shell_is_revalidated() {
         let page = read(&app, path, &[]).await;
         assert_eq!(page.status(), StatusCode::OK);
         assert_eq!(text(&page, header::CACHE_CONTROL), Some("no-cache"));
-        assert!(page.headers().contains_key(header::LAST_MODIFIED));
+        let tag = text(&page, header::ETAG).expect("tag").to_owned();
+        assert!(tag.starts_with("W/"), "{tag}");
+        let again = read(&app, path, &[("if-none-match", &tag)]).await;
+        assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(text(&again, header::CACHE_CONTROL), Some("no-cache"));
+    }
+}
+
+#[tokio::test]
+async fn a_new_page_with_the_old_time_and_length_is_sent() {
+    let site = Site::new("same-time");
+    let app = site.app();
+    let page = site.0.join("index.html");
+    let built = std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    let write = |content: &str| {
+        std::fs::write(&page, content).expect("page");
+        let file = std::fs::File::options().write(true).open(&page);
+        file.expect("page").set_modified(built).expect("time");
+    };
+    write("<script src=/assets/app-1111.js>");
+    let old = read(&app, "/", &[]).await;
+    let tag = text(&old, header::ETAG).expect("tag").to_owned();
+    // The file's time would confirm an old page, so no cache gets it.
+    assert_eq!(text(&old, header::LAST_MODIFIED), None);
+
+    write("<script src=/assets/app-2222.js>");
+    let since = ("if-modified-since", "Sun, 09 Sep 2001 01:46:40 GMT");
+    for asked in [vec![("if-none-match", tag.as_str())], vec![since]] {
+        let new = read(&app, "/", &asked).await;
+        assert_eq!(new.status(), StatusCode::OK, "{asked:?}");
+        assert_eq!(body(new).await, b"<script src=/assets/app-2222.js>");
+    }
+}
+
+#[tokio::test]
+async fn a_part_or_a_head_of_a_page_carries_no_wrong_tag() {
+    let site = Site::new("parts");
+    let app = site.app();
+    let part = read(&app, "/index.html", &[("range", "bytes=0-5")]).await;
+    assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(text(&part, header::ETAG), None);
+    assert_eq!(body(part).await, b"<html>");
+    // The rest of a page that may have changed since: the whole page instead.
+    let asked = [("range", "bytes=0-5"), ("if-range", "\"old\"")];
+    let whole = read(&app, "/index.html", &asked).await;
+    assert_eq!(whole.status(), StatusCode::OK);
+    let head = ask(&app, Method::HEAD, "/index.html", &[]).await;
+    assert_eq!(text(&head, header::CACHE_CONTROL), Some("no-cache"));
+    assert_eq!(text(&head, header::ETAG), None);
+}
+
+#[tokio::test]
+async fn the_stricter_of_a_file_mark_and_the_handler_wins() {
+    let ask_with = async |policy: &'static str, forever: bool| {
+        let answer = async move || ([(header::CACHE_CONTROL, policy)], "x");
+        let routes = Router::new().route("/", get(answer));
+        let app = delivery::apply(if forever {
+            routes.layer(from_fn(delivery::immutable))
+        } else {
+            routes.layer(from_fn(delivery::shell))
+        });
+        let response = read(&app, "/", &[]).await;
+        text(&response, header::CACHE_CONTROL)
+            .expect("policy")
+            .to_owned()
+    };
+    for (own, immutable, shell) in [
+        ("no-store", "no-store", "no-store"),
+        (
+            "no-store, no-transform",
+            "no-store, no-transform",
+            "no-store, no-transform",
+        ),
+        (
+            "private, max-age=60",
+            "private, max-age=60",
+            "private, no-cache",
+        ),
+        ("no-cache", "no-cache", "no-cache"),
+        ("public, max-age=60", "public, max-age=60", "no-cache"),
+    ] {
+        assert_eq!(ask_with(own, true).await, immutable, "immutable, {own}");
+        assert_eq!(ask_with(own, false).await, shell, "shell, {own}");
     }
 }
 
