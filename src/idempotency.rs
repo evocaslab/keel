@@ -255,14 +255,14 @@ impl Store for MemoryStore {
             memory.forget_oldest();
         }
         if let Some(entry) = memory.entries.get(key) {
-            return Ok(if entry.fingerprint != fingerprint {
-                Begin::Mismatch
-            } else {
+            return Ok(if entry.fingerprint == fingerprint {
                 match &entry.outcome {
                     None => Begin::InProgress,
                     Some(None) => Begin::NotStored,
                     Some(Some(answer)) => Begin::Replay(answer.clone()),
                 }
+            } else {
+                Begin::Mismatch
             });
         }
         if memory.entries.len() >= self.max_entries && !memory.forget_oldest() {
