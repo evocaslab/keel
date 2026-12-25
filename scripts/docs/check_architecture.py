@@ -40,10 +40,10 @@ def _unclassed(block: str) -> list[str]:
     classed = {name for m in _CLASSED.finditer(block) for name in m.group(1).split(",")}
     nodes: set[str] = set()
     for line in block.splitlines():
-        if line.lstrip().startswith(_NOT_BOX) or not ("-->" in line or "[" in line):
+        if line.lstrip().startswith(_NOT_BOX) or not any(mark in line for mark in ("-->", "[", "{")):
             continue
         nodes.update(m.group(1) for m in _NODE.finditer(line))
-    return sorted(n for n in nodes - classed if f"{n}[" in block or f"{n}(" in block)
+    return sorted(n for n in nodes - classed if any(f"{n}{mark}" in block for mark in "[({"))
 
 
 def problems(text: str) -> list[str]:

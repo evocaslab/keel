@@ -46,8 +46,8 @@ delivery = ["dep:axum", "dep:tower-http", "dep:sha2", "dep:tracing"]
 client = ["dep:reqwest"]
 # `proxy-identity`: proxy identity types, `Provider` trait, header-stripping layer and Tailscale Serve; pulls in `axum` (with `tokio`, for `ConnectInfo`), `tower`, `tracing`.
 proxy-identity = ["dep:axum", "axum/tokio", "dep:tower", "dep:tracing"]
-# `cloudflare-access`: the Cloudflare Access provider (JWT + JWKS) in `proxy_identity`; pulls in `proxy-identity`, `client`, `jsonwebtoken` (aws-lc-rs backend, already built for rustls), `serde`, `serde_json`.
-cloudflare-access = ["proxy-identity", "client", "dep:jsonwebtoken", "dep:serde", "dep:serde_json"]
+# `cloudflare-access`: the Cloudflare Access provider (JWT + JWKS) in `proxy_identity`; pulls in `proxy-identity`, `client`, `jsonwebtoken` (aws-lc-rs backend, already built for rustls), `serde`, `serde_json`, `tokio`.
+cloudflare-access = ["proxy-identity", "client", "dep:jsonwebtoken", "dep:serde", "dep:serde_json", "dep:tokio", "tokio/sync"]
 # `idempotency`: the `Idempotency-Key` layer and its in-memory store; pulls in `axum` (feature `axum`, for the error body), `sha2`, `tokio`, `tower`.
 idempotency = ["axum", "axum/original-uri", "dep:sha2", "dep:tokio", "tokio/sync", "dep:tower", "tower/util"]
 # `idempotency-postgres` (implies `idempotency`): `PostgresStore` and its migration; pulls in `sqlx` (tokio, PostgreSQL, no TLS: the app picks it).

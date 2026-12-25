@@ -194,6 +194,9 @@ pub fn validated_url(text: &str) -> Result<HttpUrl, &'static str> {
     if authority.contains('@') {
         return Err("must not contain credentials");
     }
+    if !is_host_and_port(authority) {
+        return Err("must have a host name and, when given, a port from 0 to 65535");
+    }
     if rest.contains(['?', '#']) {
         return Err("must not contain a query or a fragment");
     }
@@ -202,6 +205,28 @@ pub fn validated_url(text: &str) -> Result<HttpUrl, &'static str> {
         https,
         host: authority.to_owned(),
     })
+}
+
+/// `host`, `host:port` or `[ipv6]:port`. An empty port is allowed, as in the URL standard.
+fn is_host_and_port(authority: &str) -> bool {
+    let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
+        let Some((host, after)) = rest.split_once(']') else {
+            return false;
+        };
+        match after.strip_prefix(':') {
+            Some(port) => (host, port),
+            None if after.is_empty() => (host, ""),
+            None => return false,
+        }
+    } else {
+        let (host, port) = authority.split_once(':').unwrap_or((authority, ""));
+        (host, port)
+    };
+    // A browser reads a backslash as `/`, so the host would be another one.
+    !host.is_empty()
+        && !authority.contains('\\')
+        && port.bytes().all(|b| b.is_ascii_digit())
+        && (port.is_empty() || port.parse::<u16>().is_ok())
 }
 
 fn strip_scheme<'a>(text: &'a str, scheme: &str) -> Option<&'a str> {

@@ -6,6 +6,14 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+### Fixed
+
+- `guard::csrf` accepts a same-origin request that carries no `Host` header (HTTP/2 `:authority`).
+- `fs::atomic_write` skips a temp name that is taken instead of failing, and never removes a temp file it did not create.
+- `CloudflareAccess::authenticate_async`: requests that arrive during a key-rotation refetch wait for it instead of
+  being denied.
+- `config::validated_url` refuses an empty host name, a port that is not a number from 0 to 65535, and backslashes.
+
 ## [0.9.0] - 2026-12-25
 
 ### Added

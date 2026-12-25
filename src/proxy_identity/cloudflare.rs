@@ -141,6 +141,8 @@ pub struct CloudflareAccess {
     clock: Arc<dyn Clock>,
     min_refetch_secs: i64,
     cache: Mutex<Cache>,
+    /// Held over a refetch for an unknown `kid`, so the others wait for its keys.
+    refetch: tokio::sync::Mutex<()>,
 }
 
 impl std::fmt::Debug for CloudflareAccess {
@@ -178,6 +180,7 @@ impl CloudflareAccess {
             clock: Arc::new(SystemClock),
             min_refetch_secs: DEFAULT_MIN_REFETCH_SECS,
             cache: Mutex::new(Cache::default()),
+            refetch: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -230,19 +233,25 @@ impl CloudflareAccess {
         match self.check(token) {
             Ok(identity) => Verdict::Verified(identity),
             Err(Failure::Denied(reason)) => Verdict::Denied(reason),
-            Err(Failure::UnknownKey) => {
-                if !self.may_refetch() {
-                    return Verdict::Denied("unknown signing key".to_owned());
-                }
-                if let Err(reason) = self.refresh().await {
-                    return Verdict::Denied(format!("unknown signing key; {reason}"));
-                }
-                match self.check(token) {
-                    Ok(identity) => Verdict::Verified(identity),
-                    Err(Failure::UnknownKey) => Verdict::Denied("unknown signing key".to_owned()),
-                    Err(Failure::Denied(reason)) => Verdict::Denied(reason),
-                }
+            Err(Failure::UnknownKey) => self.after_refetch(token).await,
+        }
+    }
+
+    /// The verdict for a token with an unknown `kid`, once the key set is as new as the throttle allows.
+    async fn after_refetch(&self, token: &str) -> Verdict {
+        let _one_at_a_time = self.refetch.lock().await;
+        // Another request may have fetched the key while this one waited.
+        let mut checked = self.check(token);
+        if matches!(checked, Err(Failure::UnknownKey)) && self.may_refetch() {
+            if let Err(reason) = self.refresh().await {
+                return Verdict::Denied(format!("unknown signing key; {reason}"));
             }
+            checked = self.check(token);
+        }
+        match checked {
+            Ok(identity) => Verdict::Verified(identity),
+            Err(Failure::UnknownKey) => Verdict::Denied("unknown signing key".to_owned()),
+            Err(Failure::Denied(reason)) => Verdict::Denied(reason),
         }
     }
 
