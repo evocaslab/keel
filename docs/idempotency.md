@@ -72,7 +72,8 @@ What follows for the app:
 - **Error answers**: a 500 keeps the key, because the handler may have committed before it failed. A 503, a 425 and a
   429 free it: answer them only when nothing was committed. A handler that knows that nothing was (the transaction was
   rolled back) can free the key after any answer: `(Extension(NothingDone), error).into_response()`. A commit that
-  itself failed is not such a case: it may have taken effect.
+  itself failed is not such a case: it may have taken effect. Do not set `NothingDone` in the `IntoResponse` of an error
+  type: the same error can come after a commit, and then the repeat does the work twice.
 - **A store that hangs**: taking the key may last 10 seconds (or `run_max`, when that is shorter). Then the answer is 503
   `idempotency_unavailable`, and the handler does not run.
 - **Shutdown**: the server's graceful shutdown waits for connections, not for this work. After it, wait with
@@ -89,9 +90,11 @@ What follows for the app:
 - **A key that was forgotten to make room**: its repeat runs again. A caller over `per_caller` (a tenth of the store
   unless set) loses their own oldest answered key. In a full store the caller who holds the most keys loses theirs, so
   callers with few keys keep them. A key that runs or has an unknown outcome is never forgotten early: a caller whose
-  whole share is such keys, or everybody when the whole store is, gets 503 for a new key until a lifetime ends. A
-  dependency that fails for long fills the store this way, so mark failures that did nothing with `NothingDone` or 503.
-- **A repeat after the lifetime**.
+  whole share is such keys, or everybody when the whole store is, gets 503 for a new key until such a key expires.
+  A dependency that fails for long fills the store this way, so mark failures that did nothing with `NothingDone` or 503.
+- **A repeat after the lifetime**. A key with an unknown outcome has a shorter one, `unknown_lifetime` (1 hour unless
+  set), so the store recovers after an outage. It must be longer than your clients go on repeating a request: a repeat
+  after it runs again, and the work may already have been done.
 - **A handler that answers 503, 425 or 429 after it committed**: see "Error answers" above. A unique constraint closes
   it.
 

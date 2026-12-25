@@ -124,6 +124,9 @@ pub const DEFAULT_RUN_MAX: std::time::Duration = std::time::Duration::from_mins(
 /// The default of [`Idempotency::runs_max`].
 pub const DEFAULT_RUNS_MAX: usize = 256;
 
+/// The default of [`MemoryStore::unknown_lifetime`].
+pub const DEFAULT_UNKNOWN_LIFETIME: Duration = Duration::HOUR;
+
 /// The longest wait for [`Store::begin`], or [`Idempotency::run_max`] when that is shorter.
 pub const BEGIN_MAX: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -198,7 +201,8 @@ pub struct DoNotStore;
 ///
 /// For a handler that knows it, such as one whose transaction was rolled back:
 /// `(Extension(NothingDone), StatusCode::INTERNAL_SERVER_ERROR)`. Without it a 500 keeps the key, because the work may
-/// have been committed before the failure.
+/// have been committed before the failure. Set it in the handler, not in the `IntoResponse` of an error type: the type
+/// does not know whether the error came after a commit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NothingDone;
 
@@ -340,6 +344,7 @@ pub trait Store: Send + Sync + 'static {
 /// refused with 503.
 pub struct MemoryStore {
     lifetime: Duration,
+    unknown_lifetime: Duration,
     max_entries: usize,
     per_caller: usize,
     clock: Arc<dyn Clock>,
@@ -352,8 +357,10 @@ struct Memory {
     entries: HashMap<Key, Entry>,
     /// How many entries each caller has; no entry for zero.
     counts: HashMap<Caller, usize>,
-    /// Keys that no longer run, oldest first, with the time they are forgotten.
+    /// Answered keys, oldest first, with the time they are forgotten.
     ended: VecDeque<(OffsetDateTime, Key)>,
+    /// The same for keys with an unknown outcome: their lifetime differs, and each queue expires from the front.
+    unknown: VecDeque<(OffsetDateTime, Key)>,
 }
 
 struct Entry {
@@ -370,11 +377,13 @@ enum Outcome {
 
 impl MemoryStore {
     /// Keeps at most `max_entries` keys, an answered one for `lifetime`, timed by `clock`. One caller gets a tenth of
-    /// them, at least one; [`MemoryStore::per_caller`] changes that.
+    /// them, at least one; [`MemoryStore::per_caller`] changes that. A key with an unknown outcome is kept for
+    /// [`DEFAULT_UNKNOWN_LIFETIME`], or `lifetime` when that is shorter; [`MemoryStore::unknown_lifetime`] changes that.
     #[must_use]
     pub fn new(lifetime: Duration, max_entries: usize, clock: Arc<dyn Clock>) -> Self {
         Self {
             lifetime,
+            unknown_lifetime: DEFAULT_UNKNOWN_LIFETIME.min(lifetime),
             max_entries,
             per_caller: (max_entries / 10).max(1),
             clock,
@@ -389,12 +398,26 @@ impl MemoryStore {
         self
     }
 
+    /// How long a key with an unknown outcome is kept. Such keys never make room early, so a short time lets a store
+    /// that an outage has filled recover.
+    ///
+    /// It must be longer than clients go on repeating a request: a repeat after it runs again, and the work may
+    /// already have been done.
+    #[must_use]
+    pub fn unknown_lifetime(mut self, lifetime: Duration) -> Self {
+        self.unknown_lifetime = lifetime;
+        self
+    }
+
     /// [`Store::begin`]: look `key` up and take it when it is free, under one lock.
     fn take(&self, key: &Key, fingerprint: Fingerprint) -> Result<Begin, StoreError> {
         let now = self.clock.now();
         let mut memory = self.lock();
         while memory.ended.front().is_some_and(|(end, _)| *end <= now) {
             memory.forget_ended(0);
+        }
+        while let Some((_, key)) = memory.unknown.pop_front_if(|(end, _)| *end <= now) {
+            memory.forget(&key);
         }
         if let Some(entry) = memory.entries.get(key) {
             return Ok(if entry.fingerprint == fingerprint {
@@ -432,13 +455,21 @@ impl MemoryStore {
 
     /// End the run that `claim` names; `false` when it does not hold the key any more.
     fn end(&self, claim: &Claim, outcome: Outcome) -> bool {
-        let end = self.clock.now().saturating_add(self.lifetime);
+        let is_unknown = matches!(outcome, Outcome::Sealed(Sealed::Unknown));
+        let now = self.clock.now();
         let mut memory = self.lock();
         let Some(entry) = memory.running(claim) else {
             return false;
         };
         entry.outcome = outcome;
-        memory.ended.push_back((end, claim.key.clone()));
+        let key = claim.key.clone();
+        if is_unknown {
+            let end = now.saturating_add(self.unknown_lifetime);
+            memory.unknown.push_back((end, key));
+        } else {
+            let end = now.saturating_add(self.lifetime);
+            memory.ended.push_back((end, key));
+        }
         true
     }
 
@@ -452,6 +483,7 @@ impl fmt::Debug for MemoryStore {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MemoryStore")
             .field("lifetime", &self.lifetime)
+            .field("unknown_lifetime", &self.unknown_lifetime)
             .field("max_entries", &self.max_entries)
             .field("per_caller", &self.per_caller)
             .finish_non_exhaustive()
@@ -472,20 +504,12 @@ impl Memory {
 
     /// The oldest answered key of `only`, or of the caller who holds the most among those that have one.
     fn evictable(&self, only: Option<&Caller>) -> Option<usize> {
-        let answered = |key: &Key| {
-            self.entries.get(key).is_some_and(|entry| {
-                matches!(
-                    entry.outcome,
-                    Outcome::Stored(_) | Outcome::Sealed(Sealed::NotStored)
-                )
-            })
-        };
         self.ended
             .iter()
             .enumerate()
             // Of equals `max_by_key` takes the last, so from the back that is the oldest.
             .rev()
-            .filter(|(_, (_, key))| only.is_none_or(|only| *only == key.caller) && answered(key))
+            .filter(|(_, (_, key))| only.is_none_or(|only| *only == key.caller))
             .max_by_key(|(_, (_, key))| self.count(&key.caller))
             .map(|(index, _)| index)
     }

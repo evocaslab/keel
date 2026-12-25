@@ -794,6 +794,30 @@ async fn an_unknown_outcome_is_never_forgotten_to_make_room() {
 }
 
 #[tokio::test]
+async fn a_store_that_an_outage_filled_recovers_and_keeps_its_answers() {
+    for (set, minutes) in [(None, 60), (Some(Duration::minutes(10)), 10)] {
+        let service = Service::default();
+        let time = clock();
+        let mut store = MemoryStore::new(Duration::hours(24), 3, time.clone()).per_caller(2);
+        if let Some(lifetime) = set {
+            store = store.unknown_lifetime(lifetime);
+        }
+        let app = app(&service, Idempotency::new(Arc::new(store)));
+        assert_eq!(post_as(&app, "ann", "k1", "a").await.1, "made 1");
+        for key in ["u1", "u2"] {
+            post_as(&app, "bob", key, "unknown").await;
+        }
+        time.advance(Duration::minutes(minutes - 1));
+        let refused = post_as(&app, "bob", "b1", "a").await;
+        assert_eq!(refused.0, StatusCode::SERVICE_UNAVAILABLE);
+        time.advance(Duration::minutes(1));
+        assert_eq!(post_as(&app, "cid", "c1", "a").await.1, "made 4");
+        assert_eq!(post_as(&app, "bob", "b1", "a").await.1, "made 5");
+        assert_eq!(post_as(&app, "ann", "k1", "a").await.1, "made 1");
+    }
+}
+
+#[tokio::test]
 async fn headers_over_the_cap_are_not_stored_and_a_long_path_is_refused() {
     let service = Service::default();
     let app = app(&service, config(clock(), 100).headers_max(40));

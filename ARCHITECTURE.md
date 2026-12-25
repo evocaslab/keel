@@ -140,7 +140,7 @@ One: an idempotency key in a `Store` (`src/idempotency.rs`). Otherwise `FixedClo
 ```mermaid
 stateDiagram-v2
     accTitle: Idempotency key
-    accDescr: A free key is taken by the first request. It runs until it answers, fails or is stopped, which keeps the key, or says that nothing was done, which frees it. A kept key is forgotten after its lifetime; an answered one also earlier, to make room. A key with an unknown outcome is never forgotten early.
+    accDescr: A free key is taken by the first request. It runs until it answers, fails or is stopped, which keeps the key, or says that nothing was done, which frees it. A kept key is forgotten after its lifetime; an answered one also earlier, to make room. A key with an unknown outcome has its own, shorter lifetime and is never forgotten early.
     [*] --> Running: first request
     Running --> Stored: answered
     Running --> NotStored: secret, cookie, stream or too large
@@ -148,7 +148,7 @@ stateDiagram-v2
     Running --> [*]: 503, 425, 429, NothingDone
     Stored --> [*]: lifetime over, room needed
     NotStored --> [*]: lifetime over, room needed
-    Unknown --> [*]: lifetime over
+    Unknown --> [*]: unknown_lifetime over
 ```
 
 ## Invariants
