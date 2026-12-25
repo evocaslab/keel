@@ -123,7 +123,9 @@ fn request(path: &str, caller: &str, key: &str, body: impl Into<Body>) -> Reques
         .header("idempotency-key", key)
         .body(body.into())
         .expect("request");
-    request.extensions_mut().insert(Caller(caller.to_owned()));
+    request
+        .extensions_mut()
+        .insert(Caller::new(caller).expect("a caller"));
     request
 }
 
@@ -187,6 +189,13 @@ async fn another_caller_and_another_path_have_their_own_keys() {
     assert_eq!(post_as(&app, "bob", "k1", "a").await.1, "made 2");
     let other = send(&app, request("/other", "ann", "k1", "a")).await;
     assert_eq!(other.2, "made 3");
+}
+
+#[test]
+fn a_blank_id_is_no_caller() {
+    assert_eq!(Caller::new(""), None);
+    assert_eq!(Caller::new("  "), None);
+    assert_eq!(Caller::new("ann").expect("a caller").id(), "ann");
 }
 
 #[tokio::test]

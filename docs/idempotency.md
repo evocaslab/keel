@@ -28,7 +28,7 @@ let app = Router::new()
     .layer(from_fn(authenticate));
 ```
 
-- The app decides who the caller is: a user id, a tenant and a user, an API client. Two callers that share a `Caller`
+- The app decides who the caller is, with `Caller::new(id)` (a blank id is refused): a user id, a tenant and a user, an API client. Two callers that share a `Caller`
   share keys and can read each other's stored answers.
 - A repeat is answered before the handler, so checks inside the handler do not run again. A caller who lost a right
   still gets the answer of their own earlier request.

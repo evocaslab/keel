@@ -62,7 +62,23 @@ pub const DEFAULT_BODY_MAX: usize = 64 * 1024;
 /// The app's authentication puts it into the request's extensions. A request with a key and no `Caller` is answered
 /// 500 and does not run, so a missing authentication layer cannot mix the answers of two people.
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub struct Caller(pub String);
+pub struct Caller(String);
+
+impl Caller {
+    /// The sender by an id that no other sender has. `None` for an empty or blank one: a lookup that found nobody
+    /// must not end as a caller that everybody shares.
+    #[must_use]
+    pub fn new(id: impl Into<String>) -> Option<Self> {
+        let id = id.into();
+        (!id.trim().is_empty()).then_some(Self(id))
+    }
+
+    /// The id, for a [`Store`] that keeps it.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.0
+    }
+}
 
 /// Without the value: it may name a person.
 impl fmt::Debug for Caller {
