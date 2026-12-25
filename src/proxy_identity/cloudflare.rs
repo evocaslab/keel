@@ -141,6 +141,8 @@ pub struct CloudflareAccess {
     clock: Arc<dyn Clock>,
     min_refetch_secs: i64,
     cache: Mutex<Cache>,
+    /// Held over a refetch for an unknown `kid`, so the others wait for its keys.
+    refetch: tokio::sync::Mutex<()>,
 }
 
 impl std::fmt::Debug for CloudflareAccess {
@@ -178,6 +180,7 @@ impl CloudflareAccess {
             clock: Arc::new(SystemClock),
             min_refetch_secs: DEFAULT_MIN_REFETCH_SECS,
             cache: Mutex::new(Cache::default()),
+            refetch: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -207,6 +210,12 @@ impl CloudflareAccess {
     ///
     /// The fetch or parse failure text; the old cache is kept.
     pub async fn refresh(&self) -> Result<(), String> {
+        let _one_at_a_time = self.refetch.lock().await;
+        self.fetch_keys().await
+    }
+
+    /// [`CloudflareAccess::refresh`] for a caller that holds the refetch lock.
+    async fn fetch_keys(&self) -> Result<(), String> {
         // Stamped before the fetch: a failing or slow certs URL is throttled too.
         self.cache
             .lock()
@@ -230,19 +239,25 @@ impl CloudflareAccess {
         match self.check(token) {
             Ok(identity) => Verdict::Verified(identity),
             Err(Failure::Denied(reason)) => Verdict::Denied(reason),
-            Err(Failure::UnknownKey) => {
-                if !self.may_refetch() {
-                    return Verdict::Denied("unknown signing key".to_owned());
-                }
-                if let Err(reason) = self.refresh().await {
-                    return Verdict::Denied(format!("unknown signing key; {reason}"));
-                }
-                match self.check(token) {
-                    Ok(identity) => Verdict::Verified(identity),
-                    Err(Failure::UnknownKey) => Verdict::Denied("unknown signing key".to_owned()),
-                    Err(Failure::Denied(reason)) => Verdict::Denied(reason),
-                }
+            Err(Failure::UnknownKey) => self.after_refetch(token).await,
+        }
+    }
+
+    /// The verdict for a token with an unknown `kid`, once the key set is as new as the throttle allows.
+    async fn after_refetch(&self, token: &str) -> Verdict {
+        let _one_at_a_time = self.refetch.lock().await;
+        // Another request may have fetched the key while this one waited.
+        let mut checked = self.check(token);
+        if matches!(checked, Err(Failure::UnknownKey)) && self.may_refetch() {
+            if let Err(reason) = self.fetch_keys().await {
+                return Verdict::Denied(format!("unknown signing key; {reason}"));
             }
+            checked = self.check(token);
+        }
+        match checked {
+            Ok(identity) => Verdict::Verified(identity),
+            Err(Failure::UnknownKey) => Verdict::Denied("unknown signing key".to_owned()),
+            Err(Failure::Denied(reason)) => Verdict::Denied(reason),
         }
     }
 
@@ -689,6 +704,41 @@ mod tests {
         );
         let v = verdict(&p, &headers(&none), None);
         assert!(matches!(v, Verdict::Denied(_)), "{v:?}");
+    }
+
+    /// Answers only after a few scheduler turns, as a real request does.
+    struct SlowSource(Arc<StubSource>);
+
+    impl JwksSource for SlowSource {
+        fn fetch(&self) -> Pin<Box<dyn Future<Output = Result<JwkSet, String>> + Send + '_>> {
+            Box::pin(async move {
+                for _ in 0..8 {
+                    tokio::task::yield_now().await;
+                }
+                self.0.fetch().await
+            })
+        }
+    }
+
+    #[test]
+    fn requests_during_a_key_rotation_wait_for_the_one_fetch() {
+        let source = StubSource::new(vec![keyset(&[key_b()])]);
+        let p = CloudflareAccess::with_source(&config(), Arc::new(SlowSource(source.clone())))
+            .with_clock(clock());
+        let h = headers(&token(key_b(), "kid-b", &user_claims()));
+        let request = RequestInfo {
+            headers: &h,
+            peer: None,
+        };
+        let (first, second) = block_on(async {
+            tokio::join!(
+                p.authenticate_async(&request),
+                p.authenticate_async(&request)
+            )
+        });
+        assert!(first.is_verified(), "{first:?}");
+        assert!(second.is_verified(), "{second:?}");
+        assert_eq!(source.fetches.load(Ordering::SeqCst), 1);
     }
 
     #[test]

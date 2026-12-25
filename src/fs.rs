@@ -2,7 +2,7 @@
 
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -34,7 +34,8 @@ impl Mode {
 ///
 /// The bytes go to a temp file in the same folder (`create_new`, so no clobbering and no symlink following; the
 /// mode is set at creation on unix), are synced when `mode.fsync`, and the file is renamed over `path`; the folder
-/// is then synced. On any error the temp file is removed and `path` is unchanged.
+/// is then synced. On any error the temp file this call created is removed and `path` is unchanged. A process
+/// killed during a write can leave its temp file behind.
 ///
 /// Symlinks: a symlink at `path` is **replaced** by the new file, not followed (the rename swaps the directory
 /// entry), so a planted link cannot redirect the write; keep the target out of untrusted folders anyway.
@@ -61,9 +62,8 @@ pub fn atomic_write(path: &Path, bytes: &[u8], mode: Mode) -> io::Result<()> {
     }
     builder.create(parent)?;
 
-    let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let temp = parent.join(format!(".{name}.{}.{unique}.tmp", std::process::id()));
-    let result = write_and_rename(&temp, path, parent, bytes, mode);
+    let (temp, file) = create_temp(parent, &name, mode)?;
+    let result = write_and_rename(file, &temp, path, parent, bytes, mode);
     if result.is_err() {
         // Best effort: the original error is the one to report.
         drop(fs::remove_file(&temp));
@@ -71,13 +71,12 @@ pub fn atomic_write(path: &Path, bytes: &[u8], mode: Mode) -> io::Result<()> {
     result
 }
 
-fn write_and_rename(
-    temp: &Path,
-    path: &Path,
-    parent: &Path,
-    bytes: &[u8],
-    mode: Mode,
-) -> io::Result<()> {
+/// How many taken temp names are skipped before the write fails.
+const TEMP_ATTEMPTS: u32 = 1024;
+
+/// A new temp file next to the target. A taken name (left by a killed process with the same id, or in use by one in
+/// another container) is skipped and never removed.
+fn create_temp(parent: &Path, name: &str, mode: Mode) -> io::Result<(PathBuf, File)> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -85,7 +84,30 @@ fn write_and_rename(
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(file);
     }
-    let mut file = options.open(temp)?;
+    #[cfg(not(unix))]
+    let _ = mode;
+    let mut attempt = 1;
+    loop {
+        let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let temp = parent.join(format!(".{name}.{}.{unique}.tmp", std::process::id()));
+        match options.open(&temp) {
+            Ok(file) => return Ok((temp, file)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && attempt < TEMP_ATTEMPTS => {
+                attempt += 1;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+fn write_and_rename(
+    mut file: File,
+    temp: &Path,
+    path: &Path,
+    parent: &Path,
+    bytes: &[u8],
+    mode: Mode,
+) -> io::Result<()> {
     file.write_all(bytes)?;
     if mode.fsync {
         file.sync_all()?;

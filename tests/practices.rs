@@ -799,6 +799,29 @@ mod guard_practices {
     }
 
     #[tokio::test]
+    async fn a_same_origin_post_passes_on_http2_without_a_host_header() {
+        // HTTP/2 sends `:authority`, which arrives as the URI authority.
+        let request = |origin: &str| {
+            Request::builder()
+                .method(Method::POST)
+                .uri("https://app.test/")
+                .header("origin", origin)
+                .body(Body::empty())
+                .unwrap()
+        };
+        let same = app(CsrfGuard::new())
+            .oneshot(request("https://app.test"))
+            .await
+            .unwrap();
+        assert_eq!(same.status(), StatusCode::OK);
+        let foreign = app(CsrfGuard::new())
+            .oneshot(request("https://evil.test"))
+            .await
+            .unwrap();
+        assert_eq!(foreign.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
     async fn security_headers_are_present_and_never_overwrite() {
         let r = send(app(with_header()), Method::GET, &[]).await;
         let h = r.headers();
@@ -1050,6 +1073,31 @@ mod config_practices {
         ] {
             let message = validated_url(bad).unwrap_err();
             assert!(!message.contains("pw"), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_url_needs_a_host_name_and_a_port_that_is_a_number() {
+        for bad in [
+            "https://:8080",
+            "http://:80/api",
+            "https://example.com:notaport",
+            "https://example.com:70000",
+            "https://a:1:2",
+            "https://\\",
+            "https://good.example\\@evil.example",
+            "https://[]",
+            "https://[::1",
+            "https://[::1]x",
+        ] {
+            assert!(validated_url(bad).is_err(), "{bad}");
+        }
+        for good in [
+            "http://[::1]",
+            "http://[::1]:8080/api",
+            "https://example.com:443",
+        ] {
+            assert!(validated_url(good).is_ok(), "{good}");
         }
     }
 }

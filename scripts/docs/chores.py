@@ -40,9 +40,11 @@ class Chore:
 
     @property
     def interval_days(self) -> int | None:
-        """Days between runs, from the first word of the `When` column; None for event-driven chores."""
-        first = self.when.split(",", 1)[0].strip().lower()
-        return _INTERVALS.get(first)
+        """Days between runs, from the first interval word in the `When` column; None for event-driven chores."""
+        words = [match.group() for match in re.finditer(r"[a-z]+", self.when.lower())]
+        if words[:1] in (["when"], ["each"]):
+            return None
+        return next((_INTERVALS[word] for word in words if word in _INTERVALS), None)
 
 
 def load(path: Path) -> tuple[list[Chore], list[str]]:

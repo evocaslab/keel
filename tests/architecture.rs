@@ -16,25 +16,35 @@ fn code_lines(name: &str) -> Vec<String> {
         .collect()
 }
 
+/// Every `.rs` file under `src/`, as a path relative to it with `/` between the parts.
 fn source_files() -> Vec<String> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut names: Vec<String> = fs::read_dir(dir)
-        .expect("src folder")
-        .map(|entry| {
-            entry
-                .expect("entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .filter(|name| {
-            std::path::Path::new(name)
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut names = Vec::new();
+    let mut folders = vec![String::new()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(root.join(&folder)).expect("source folder") {
+            let entry = entry.expect("entry");
+            let name = format!("{folder}{}", entry.file_name().to_string_lossy());
+            if entry.file_type().expect("file type").is_dir() {
+                folders.push(format!("{name}/"));
+            } else if std::path::Path::new(&name)
                 .extension()
                 .is_some_and(|e| e == "rs")
-        })
-        .collect();
+            {
+                names.push(name);
+            }
+        }
+    }
     names.sort();
     names
+}
+
+#[test]
+fn the_source_scan_reaches_nested_modules() {
+    let names = source_files();
+    for nested in ["idempotency/postgres.rs", "proxy_identity/cloudflare.rs"] {
+        assert!(names.iter().any(|name| name == nested), "{names:?}");
+    }
 }
 
 #[test]
