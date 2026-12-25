@@ -270,7 +270,7 @@ async fn a_marked_read_is_private_and_answers_304_without_a_body() {
             Some("private, no-cache")
         );
         assert_eq!(text(&again, header::CONTENT_ENCODING), None);
-        assert!(body(again).await.is_empty());
+        assert_eq!(body(again).await, [] as [u8; 0]);
     }
     let other = read(&app, "/", &[("if-none-match", "\"other\"")]).await;
     assert_eq!(other.status(), StatusCode::OK);
