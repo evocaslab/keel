@@ -14,7 +14,7 @@ each use case below names the module and the cargo feature that serves it. The a
 | answer errors with one JSON body | clients parse `{code, detail, fields}` and a 500 leaks nothing | `error::ApiError` (`axum`) |
 | expose liveness and readiness routes | the orchestrator restarts a dead process and waits for a ready one | `health::liveness`, `readiness` (`axum`) |
 | refuse unknown hosts, cross-site writes and missing security headers | the service is safe behind a proxy and in a browser | `guard::AllowedHosts`, `CsrfGuard`, `SecurityHeaders` (`axum`) |
-| send fewer bytes without storing private data | pages and lists load faster, and a cache never keeps what it should not | `delivery::apply`, `revalidate`, `immutable`, `shell`, `secret`, `VersionTag` (`delivery`) |
+| send fewer bytes without storing private data | pages and lists load faster, and a cache never keeps what it should not | `delivery::apply`, `revalidate`, `immutable`, `shell`, `secret`, `VersionTag`, `Caller` (`delivery`) |
 | call another HTTP service with timeouts and no redirects by default, and cap a body when asked | a slow or redirecting upstream never harms the service; an oversized body is refused where it is read with `read_capped` (`bytes`, `text`, `json` stay unlimited) | `http::client`, `ClientConfig`, `read_capped`, `strip_url` (`client`) |
 | bound what requests without a session can write | a flood fills neither the database nor the log | `window::FixedWindows` (always) |
 | verify proxy-terminated identity and strip spoofable headers | forged headers from untrusted peers are dropped | `proxy_identity` (`proxy-identity`) |

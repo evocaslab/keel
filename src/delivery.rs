@@ -240,17 +240,36 @@ pub async fn secret(request: Request, next: Next) -> Response {
     response
 }
 
+/// Whose answer a [`VersionTag`] names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Caller<'a>(Option<&'a str>);
+
+impl<'a> Caller<'a> {
+    /// Public content, the same for every caller, signed in or not. Never for an answer that depends on who asks.
+    pub const PUBLIC_SAME_FOR_EVERYONE: Self = Self(None);
+
+    /// The signed-in person by an id that no other person has. `None` for an empty or blank one: a lookup that found
+    /// nobody must not end as a tag that everybody shares.
+    #[must_use]
+    pub fn signed_in(id: &'a str) -> Option<Self> {
+        (!id.trim().is_empty()).then_some(Self(Some(id)))
+    }
+}
+
 /// An `ETag` made from a version the service already knows (a row version, a change counter), so a match is answered
 /// before the work is done. For a handler under [`revalidate`]; put it first in the answer, it sets the header:
 ///
 /// ```
 /// use axum::Json;
-/// use axum::http::HeaderMap;
+/// use axum::http::{HeaderMap, StatusCode};
 /// use axum::response::{IntoResponse, Response};
-/// use keel::delivery::VersionTag;
+/// use keel::delivery::{Caller, VersionTag};
 ///
 /// async fn items(headers: HeaderMap) -> Response {
-///     let (caller, version) = ("user-1", 7); // after the permission check, from a cheap read
+///     let (id, version) = ("user-1", 7); // after the permission check, from a cheap read
+///     let Some(caller) = Caller::signed_in(id) else {
+///         return StatusCode::UNAUTHORIZED.into_response();
+///     };
 ///     let tag = VersionTag::new(caller, &["en"], version);
 ///     if let Some(fresh) = tag.not_modified(&headers) {
 ///         return fresh;
@@ -267,11 +286,13 @@ impl VersionTag {
     /// A tag for what `caller` sees at `version`. `scope` is everything else beside the URL that changes the body
     /// (role, language, build).
     ///
-    /// `caller` is the signed-in person's id. Without it, the next person to sign in on the same browser could be
-    /// told that the previous person's stored answer is still right.
+    /// Without the right [`Caller`], the next person to sign in on the same browser could be told that the previous
+    /// person's stored answer is still right.
     #[must_use]
-    pub fn new(caller: &str, scope: &[&str], version: u64) -> Self {
+    pub fn new(caller: Caller<'_>, scope: &[&str], version: u64) -> Self {
         let mut hash = Sha256::new();
+        // An empty id is refused, so the empty text is free to stand for everyone.
+        let caller = caller.0.unwrap_or_default();
         for part in std::iter::once(&caller).chain(scope) {
             // The length keeps ["ab", "c"] and ["a", "bc"] apart.
             hash.update(part.len().to_le_bytes());

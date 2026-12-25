@@ -13,7 +13,7 @@ use axum::response::sse::{Event, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use futures_util::{StreamExt, stream};
-use keel::delivery::{self, COMPRESS_FROM, HASH_UP_TO, VersionTag};
+use keel::delivery::{self, COMPRESS_FROM, Caller, HASH_UP_TO, VersionTag};
 use tower::ServiceExt;
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -496,15 +496,32 @@ async fn a_304_keeps_the_answers_cookies() {
     );
 }
 
+fn person(id: &str) -> Caller<'_> {
+    Caller::signed_in(id).expect("an id")
+}
+
+#[test]
+fn a_caller_without_an_id_is_refused_and_everyone_is_nobody_in_particular() {
+    for nobody in ["", " ", "\t\n"] {
+        assert_eq!(Caller::signed_in(nobody), None, "{nobody:?}");
+    }
+    let public = VersionTag::new(Caller::PUBLIC_SAME_FOR_EVERYONE, &["en"], 7);
+    assert_eq!(
+        public,
+        VersionTag::new(Caller::PUBLIC_SAME_FOR_EVERYONE, &["en"], 7)
+    );
+    assert_ne!(public, VersionTag::new(person("ann"), &["en"], 7));
+}
+
 #[test]
 fn a_version_tag_depends_on_the_scope_and_the_version() {
-    let tag = VersionTag::new("ann", &["en"], 7);
-    assert_eq!(tag, VersionTag::new("ann", &["en"], 7));
+    let tag = VersionTag::new(person("ann"), &["en"], 7);
+    assert_eq!(tag, VersionTag::new(person("ann"), &["en"], 7));
     for other in [
-        VersionTag::new("bob", &["en"], 7),
-        VersionTag::new("ann", &["en"], 8),
-        VersionTag::new("anne", &["n"], 7),
-        VersionTag::new("en", &["ann"], 7),
+        VersionTag::new(person("bob"), &["en"], 7),
+        VersionTag::new(person("ann"), &["en"], 8),
+        VersionTag::new(person("anne"), &["n"], 7),
+        VersionTag::new(person("en"), &["ann"], 7),
     ] {
         assert_ne!(tag, other);
     }
@@ -515,7 +532,7 @@ fn a_version_tag_depends_on_the_scope_and_the_version() {
     let fresh = tag.not_modified(&headers).expect("a match");
     assert_eq!(fresh.status(), StatusCode::NOT_MODIFIED);
     assert!(
-        VersionTag::new("bob", &["en"], 7)
+        VersionTag::new(person("bob"), &["en"], 7)
             .not_modified(&headers)
             .is_none()
     );
@@ -523,7 +540,7 @@ fn a_version_tag_depends_on_the_scope_and_the_version() {
 
 #[tokio::test]
 async fn a_version_tag_answers_304_before_the_work() {
-    let tag = VersionTag::new("ann", &[], 7);
+    let tag = VersionTag::new(person("ann"), &[], 7);
     let app = delivery::apply(
         Router::new()
             .route(
