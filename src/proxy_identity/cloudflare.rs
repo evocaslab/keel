@@ -691,6 +691,41 @@ mod tests {
         assert!(matches!(v, Verdict::Denied(_)), "{v:?}");
     }
 
+    /// Answers only after a few scheduler turns, as a real request does.
+    struct SlowSource(Arc<StubSource>);
+
+    impl JwksSource for SlowSource {
+        fn fetch(&self) -> Pin<Box<dyn Future<Output = Result<JwkSet, String>> + Send + '_>> {
+            Box::pin(async move {
+                for _ in 0..8 {
+                    tokio::task::yield_now().await;
+                }
+                self.0.fetch().await
+            })
+        }
+    }
+
+    #[test]
+    fn requests_during_a_key_rotation_wait_for_the_one_fetch() {
+        let source = StubSource::new(vec![keyset(&[key_b()])]);
+        let p = CloudflareAccess::with_source(&config(), Arc::new(SlowSource(source.clone())))
+            .with_clock(clock());
+        let h = headers(&token(key_b(), "kid-b", &user_claims()));
+        let request = RequestInfo {
+            headers: &h,
+            peer: None,
+        };
+        let (first, second) = block_on(async {
+            tokio::join!(
+                p.authenticate_async(&request),
+                p.authenticate_async(&request)
+            )
+        });
+        assert!(first.is_verified(), "{first:?}");
+        assert!(second.is_verified(), "{second:?}");
+        assert_eq!(source.fetches.load(Ordering::SeqCst), 1);
+    }
+
     #[test]
     fn sync_path_denies_an_unknown_kid_without_fetching() {
         let (p, source, _) = primed(&[key_a()]);

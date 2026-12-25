@@ -38,6 +38,14 @@ fn source_files() -> Vec<String> {
 }
 
 #[test]
+fn the_source_scan_reaches_nested_modules() {
+    let names = source_files();
+    for nested in ["idempotency/postgres.rs", "proxy_identity/cloudflare.rs"] {
+        assert!(names.iter().any(|name| name == nested), "{names:?}");
+    }
+}
+
+#[test]
 fn the_environment_is_read_only_in_telemetry_init() {
     for name in source_files() {
         let reads = code_lines(&name)

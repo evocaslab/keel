@@ -54,6 +54,11 @@ def test_foreign_colour_and_unclassed_box(tmp_path: Path) -> None:
     assert any("box b has no class" in p for p in found)
 
 
+def test_unclassed_hexagon_box(tmp_path: Path) -> None:
+    text = _GOOD.replace('a["A"] --> b[("B")]', 'a["A"] --> b[("B")]\n    pm{{"Process manager"}}')
+    assert any("box pm has no class" in p for p in _problems(tmp_path, text))
+
+
 def test_style_line_is_rejected(tmp_path: Path) -> None:
     found = _problems(tmp_path, _GOOD.replace("    class a", "    style a fill:red\n    class a", 1))
     assert any("style" in p for p in found)
