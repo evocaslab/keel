@@ -93,7 +93,8 @@ jobs:
             exit 1
           fi
           git apply --index "$RUNNER_TEMP/patch/fix.patch"
-          if git diff --cached --name-only | grep -q '^\.github/'; then
+          # A pathspec, not a grep of --name-only: git quotes non-ASCII paths, which the grep would miss.
+          if ! git diff --cached --quiet -- .github/; then
             echo "::error::fixers changed .github/; commit that by hand"
             exit 1
           fi
