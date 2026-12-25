@@ -45,7 +45,7 @@ parts inside it, with the cargo feature each needs (`Cargo.toml`, `[features]`).
 ```mermaid
 flowchart TB
     accTitle: Containers
-    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config, fs and window. Feature-gated modules are ids, shutdown, telemetry, the axum group of error, health and guard, delivery, the http client, proxy_identity and idempotency with its in-memory store.
+    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config, fs and window. Feature-gated modules are ids, shutdown, telemetry, the axum group of error, health and guard, delivery, the http client, proxy_identity and idempotency with its in-memory and PostgreSQL stores.
     subgraph proc["Service process"]
         code["Service code [Rust, owns the domain]"]
         subgraph core["keel always on"]
@@ -56,7 +56,7 @@ flowchart TB
         end
         subgraph gated["keel behind features"]
             idsmod["ids [feature ids]"]
-            idem["idempotency [layer and MemoryStore]"]
+            idem["idempotency [layer, MemoryStore, PostgresStore]"]
             shutdown["shutdown [feature shutdown]"]
             telemetry["telemetry [features telemetry, otlp]"]
             axumgrp["error, health, guard [feature axum]"]
@@ -73,6 +73,7 @@ flowchart TB
     telemetry -->|"log lines"| sink["Log sink [external]"]
     telemetry -->|"spans [OTLP/HTTP]"| otel["Trace collector [external]"]
     fsmod -->|"rename"| disk[("Files on disk")]
+    idem -->|"keys and answers [SQL, idempotency-postgres]"| pg[("PostgreSQL of the service")]
     classDef person fill:#F2E6ED,stroke:#A8558A,stroke-width:2px,color:#1B1F24
     classDef service fill:#D9EAF3,stroke:#0072B2,stroke-width:2px,color:#1B1F24
     classDef store fill:#E0ECE0,stroke:#2E7D32,stroke-width:2px,color:#1B1F24
@@ -82,10 +83,11 @@ flowchart TB
     class pm trigger
     class user person
     class up,sink,otel external
-    class disk store
+    class disk,pg store
 ```
 
-Features and what they pull in: `idempotency` implies `axum` and pulls `sha2`, `tokio` and `tower`; `ids` pulls `uuid`; `shutdown` pulls `tokio`; `telemetry` pulls `tracing`, `tracing-subscriber`,
+Features and what they pull in: `idempotency` implies `axum` and pulls `sha2`, `tokio` and `tower`; `idempotency-postgres` implies `idempotency`
+and pulls `sqlx`; `ids` pulls `uuid`; `shutdown` pulls `tokio`; `telemetry` pulls `tracing`, `tracing-subscriber`,
 `getrandom`; `otlp` implies `telemetry` and pulls the `opentelemetry` crates and `reqwest` (rustls, blocking); `axum`
 pulls `axum`, `serde`, `tracing`; `delivery` pulls `axum`, `tower-http` (gzip, brotli), `sha2`, `tracing`; `client` pulls `reqwest` (rustls); `proxy-identity` pulls `axum`, `tower`,
 `tracing`; `cloudflare-access` pulls `proxy-identity`, `client`, `jsonwebtoken` (aws-lc-rs backend, already built for
@@ -107,6 +109,8 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
 - `src/idempotency.rs` (`idempotency`): the `apply` middleware, `Caller`, `Claim`, the `Store` trait, `MemoryStore`,
   `DoNotStore` (which `delivery::secret` sets too), `NothingDone` and `assert_twice_is_once`. Runs the work in its own `tokio` task.
   Builds on `error::ApiError` and `clock`; knows no route, user, table or transaction type.
+- `src/idempotency/postgres.rs` (`idempotency-postgres`): `PostgresStore`, `SCHEMA` (`migrations/postgres/`),
+  `done_in`, `purge`. Owns the table `keel_idempotency_key`; the app applies the migration and passes the pool.
 - `src/ids.rs` (`ids`): `new_id`, `parse_id`, `IdError`. `UUIDv7` only; knows no entity or table.
 - `src/shutdown.rs` (`shutdown`): `signal()` (ctrl-c, SIGTERM) and `drain()`. Knows `tokio`; not the server.
 - `src/telemetry.rs` (`telemetry`): `init`, `filter`, `Style`, request ids, and with `otlp` `init_with_otlp` and

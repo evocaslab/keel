@@ -8,3 +8,5 @@ Decisions that are costly to reverse or easy to forget the reason for. One file 
 A decision is never edited away: a later one supersedes it and says so.
 
 - [D-261130-prefixed-package-name](D-261130-prefixed-package-name.md): package `evocaslab-keel`, import name `keel`.
+- [D-261225-idempotency-postgres-store](D-261225-idempotency-postgres-store.md): the handler marks the key in its own
+  transaction (`PostgresStore::done_in`).

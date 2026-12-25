@@ -179,7 +179,7 @@ repos:
         stages: [pre-push]
     -   id: cargo-test
         name: cargo test
-        entry: cargo test --all-features --locked
+        entry: scripts/quality/with-postgres.sh cargo test --all-features --locked
         language: system
         files: \.(rs|toml)$|^Cargo\.lock$
         pass_filenames: false

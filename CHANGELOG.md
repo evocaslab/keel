@@ -21,6 +21,11 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
   `MemoryStore::unknown_lifetime` (1 hour), except after 503 or an answer marked `NothingDone`. Each run holds its key by a `Claim`, which a database store can
   commit together with the work. Answers under `delivery::secret` or `do_not_store` are never stored.
   (B-261225-idempotency-keys-for-every-app)
+- Feature `idempotency-postgres`: `idempotency::postgres::PostgresStore`, a `Store` that survives a restart and is
+  shared by every instance, with its migration (`SCHEMA`, the table `keel_idempotency_key`) for the app's own
+  runner. `PostgresStore::done_in` marks the key in the transaction of the work. It adds `sqlx` (no TLS feature:
+  the app picks one); an app whose `cargo deny` lists licenses must allow `Zlib` (`foldhash`).
+  (B-261225-idempotency-postgres-store)
 
 ## [0.8.0] - 2026-12-24
 
