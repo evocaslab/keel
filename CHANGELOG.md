@@ -6,6 +6,12 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+### Added
+
+- Feature `idempotency`: an `Idempotency-Key` layer for axum (`Idempotency`, `apply`, `Caller`), a `Store` trait with a
+  bounded `MemoryStore`, and `assert_twice_is_once` for tests; `docs/idempotency.md` says when to use it.
+  (B-261225-idempotency-keys-for-every-app)
+
 ## [0.8.0] - 2026-12-24
 
 ### Added: logo
