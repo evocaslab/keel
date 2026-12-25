@@ -4,11 +4,13 @@
 #
 # Usage: scripts/docs/boundaries.sh
 #
-#   reqwest                     src/http.rs (feature `client`)
-#   axum, serde                 src/error.rs, src/guard.rs, src/health.rs (feature `axum`)
-#   tokio                       src/shutdown.rs (feature `shutdown`)
-#   tracing                     src/error.rs, src/guard.rs, src/health.rs, src/telemetry.rs (`axum`, `telemetry`)
+#   reqwest                     src/http.rs (`client`), src/telemetry.rs (`otlp`), cloudflare (`cloudflare-access`)
+#   axum                        src/error.rs, src/guard.rs, src/health.rs (`axum`), proxy_identity (`proxy-identity`)
+#   serde                       the three `axum` files, cloudflare (`cloudflare-access`)
+#   tokio                       src/shutdown.rs (`shutdown`), cloudflare (its tests only, a dev-dependency)
+#   tracing                     the `axum` files, src/telemetry.rs (`telemetry`), proxy_identity (`proxy-identity`)
 #   tracing_subscriber, getrandom src/telemetry.rs (feature `telemetry`)
+#   "proxy_identity" is src/proxy_identity.rs and src/proxy_identity/cloudflare.rs; "cloudflare" is the latter.
 #
 # One line per problem, then exit 1; prints "ok: ..." and exits 0 when clean. Run by `dossier check` (boundaries).
 # No network, no build: text matching over src/, comment lines skipped.
@@ -35,11 +37,13 @@ check() {
     done
 }
 
-check reqwest src/http.rs
-check axum src/error.rs src/guard.rs src/health.rs
-check serde src/error.rs src/guard.rs src/health.rs
-check tokio src/shutdown.rs
-check tracing src/error.rs src/guard.rs src/health.rs src/telemetry.rs
+proxy=src/proxy_identity.rs
+cloudflare=src/proxy_identity/cloudflare.rs
+check reqwest src/http.rs src/telemetry.rs "${cloudflare}"
+check axum src/error.rs src/guard.rs src/health.rs "${proxy}" "${cloudflare}"
+check serde src/error.rs src/guard.rs src/health.rs "${cloudflare}"
+check tokio src/shutdown.rs "${cloudflare}"
+check tracing src/error.rs src/guard.rs src/health.rs src/telemetry.rs "${proxy}"
 check tracing_subscriber src/telemetry.rs
 check getrandom src/telemetry.rs
 

@@ -36,7 +36,8 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
    - errors: return `error::ApiError` from handlers (`{code, detail, fields}`); a 500 logs its cause and leaks nothing;
    - health: `health::liveness()` touches no dependency; `health::readiness(&checks)` returns 503 with check names only;
    - guards: layer `guard::allowed_hosts`, `guard::csrf` and `guard::security_headers` with their config structs;
-   - HTTP: `http::client(&ClientConfig::new(connect, total))`; log errors through `http::strip_url`;
+   - HTTP: `http::client(&ClientConfig::new(connect, total))`; read bodies through `http::read_capped` (no redirects unless
+     `same_origin_redirects()`); log errors through `http::strip_url`;
    - write limits: `window::FixedWindows::new(length, clock)` bounds what unauthenticated traffic writes (`hit` for
      "record the first N", `within` for a refusal with the time left); it is not a per-client throttle.
    - proxy identity: `proxy_identity::ProxyIdentityLayer` / `StripIdentityHeadersLayer` with `TailscaleServe` strips
