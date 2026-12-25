@@ -11,7 +11,7 @@ default_stages: [pre-commit]
 
 repos:
 -   repo: https://github.com/astral-sh/uv-pre-commit
-    rev: "0.13.13"
+    rev: "0.13.16"
     hooks:
     -   id: uv-lock
 
@@ -74,6 +74,12 @@ repos:
     hooks:
     -   id: format-justfile
 
+-   repo: https://github.com/fsfe/reuse-tool
+    # Every file has a licence and a copyright holder (REUSE.toml).
+    rev: ea739bff9c6daa1c4c8a5c5dfd069f3fb0374728  # frozen: v6.3.0
+    hooks:
+    -   id: reuse
+
 -   repo: https://github.com/gitleaks/gitleaks
     # Secret scanning of the staged changes on every commit (prek builds the Go binary itself).
     # Whole-history scan: `just q-secrets` (the manual-stage twin below).
@@ -90,13 +96,24 @@ repos:
 
 -   repo: https://github.com/astral-sh/ruff-pre-commit
     # Ruff version.
-    rev: v0.17.6
+    rev: v0.17.7
     hooks:
     -   id: ruff-check
         # Run the linter.
         args: [--fix, --unsafe-fixes]
     -   id: ruff-format
         # Run the formatter.
+
+-   repo: https://github.com/evocaslab/dossier
+    # README links reach every dossier part, and the generated crates.io readme is current (README "Develop").
+    rev: 5e5e867929dd35df14f7c1c9513810d527a18dbe  # frozen: v0.5.0
+    hooks:
+    -   id: dossier
+        alias: dossier-reachable
+        args: [reachable]
+    -   id: dossier
+        alias: dossier-registry
+        args: [registry]
 
 -   repo: local
     # Hooks with local scripts.
@@ -118,14 +135,8 @@ repos:
         additional_dependencies: ["evocaslab-needs==0.1.2"]
         files: ^(needs\.yaml|README\.md)$
         pass_filenames: false
-    -   id: backlog
-        # Backlog files: frontmatter, known status, id = file name, a title.
-        name: backlog
-        entry: uv run --script scripts/docs/backlog.py --check
-        language: system
-        files: ^docs/backlog/
-        pass_filenames: false
     -   id: gate-integrity-tests
+        alias: gate-tests
         # Tests of check_gate_integrity.py (just q-integrity; HQ practices/review-lenses.md, "Gate integrity").
         name: gate integrity tests
         entry: scripts/quality/test_check_gate_integrity.py
@@ -194,7 +205,7 @@ repos:
       name: no backlog item files
       entry: tierline backlog-files
       language: python
-      additional_dependencies: ["evocaslab-tierline==0.5.0"]
+      additional_dependencies: ["evocaslab-tierline==0.6.0"]
       files: ^docs/backlog/B-[^/]*\.md$
 
 -   repo: local
@@ -204,6 +215,6 @@ repos:
         name: dev-flow
         entry: tierline check
         language: python
-        additional_dependencies: ["evocaslab-tierline==0.5.0"]
+        additional_dependencies: ["evocaslab-tierline==0.6.0"]
         pass_filenames: false
         always_run: true

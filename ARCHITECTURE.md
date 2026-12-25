@@ -1,12 +1,12 @@
 # Architecture
 
-Reviewed against the code on 2026-12-14.
+Reviewed against the code on 2026-12-24.
 
 keel is a Rust library (a crate, delivered as a git tag and, once the release workflow's publish job is switched on,
 as `evocaslab-keel` on crates.io) with the basics every evocaslab web
 service needs: a testable clock, config loading, atomic file writes, graceful shutdown, tracing setup, the JSON error
-body, health responses, CSRF and security-header guards for axum, an HTTP client with required timeouts, and
-fixed-window counters. It has no
+body, health responses, CSRF and security-header guards for axum, an HTTP client with required timeouts,
+fixed-window counters and sortable ids. It has no
 process of its own: a service links it, and the "Words inside the library and in callers" table in the README says what
 keel never knows (domain words).
 
@@ -18,12 +18,13 @@ dashed outline), see the palette in the org's `architecture-diagrams` practice.
 ```mermaid
 flowchart LR
     accTitle: Context
-    accDescr: A browser user and the process manager reach a service that links keel. The service calls other HTTP services, writes log lines to a tracing sink and writes files.
+    accDescr: A browser user and the process manager reach a service that links keel. The service calls other HTTP services, writes log lines to a tracing sink, sends spans to an OpenTelemetry collector and writes files.
     user(["Service user [person]"]) -->|"requests [HTTP]"| app["Service process with keel [Rust]"]
     pm{{"Process manager [systemd, Docker]"}} -->|"SIGTERM, ctrl-c [signal]"| app
     app -->|"calls [HTTPS, client feature]"| up["Upstream HTTP services [external]"]
     app -->|"log lines [stderr, journald]"| sink["Log sink [external]"]
     app -->|"atomic writes [files]"| disk[("Files on disk")]
+    app -->|"spans [OTLP/HTTP, otlp feature]"| otel["Trace collector [external]"]
     classDef person fill:#F2E6ED,stroke:#A8558A,stroke-width:2px,color:#1B1F24
     classDef service fill:#D9EAF3,stroke:#0072B2,stroke-width:2px,color:#1B1F24
     classDef store fill:#E0ECE0,stroke:#2E7D32,stroke-width:2px,color:#1B1F24
@@ -32,7 +33,7 @@ flowchart LR
     class user person
     class app service
     class pm trigger
-    class up,sink external
+    class up,sink,otel external
     class disk store
 ```
 
@@ -44,7 +45,7 @@ parts inside it, with the cargo feature each needs (`Cargo.toml`, `[features]`).
 ```mermaid
 flowchart TB
     accTitle: Containers
-    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config, fs and window. Feature-gated modules are shutdown, telemetry, the axum group of error, health and guard, and the http client.
+    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config, fs and window. Feature-gated modules are ids, shutdown, telemetry, the axum group of error, health and guard, the http client, and proxy_identity.
     subgraph proc["Service process"]
         code["Service code [Rust, owns the domain]"]
         subgraph core["keel always on"]
@@ -54,10 +55,12 @@ flowchart TB
             winmod["window [FixedWindows]"]
         end
         subgraph gated["keel behind features"]
+            idsmod["ids [feature ids]"]
             shutdown["shutdown [feature shutdown]"]
-            telemetry["telemetry [feature telemetry]"]
+            telemetry["telemetry [features telemetry, otlp]"]
             axumgrp["error, health, guard [feature axum]"]
             httpc["http [feature client]"]
+            proxyid["proxy_identity [feature proxy-identity]"]
         end
         code --> core
         code --> gated
@@ -66,22 +69,27 @@ flowchart TB
     axumgrp -->|"JSON error body"| user(["Service user [person]"])
     httpc -->|"HTTPS"| up["Upstream HTTP services [external]"]
     telemetry -->|"log lines"| sink["Log sink [external]"]
+    telemetry -->|"spans [OTLP/HTTP]"| otel["Trace collector [external]"]
     fsmod -->|"rename"| disk[("Files on disk")]
     classDef person fill:#F2E6ED,stroke:#A8558A,stroke-width:2px,color:#1B1F24
     classDef service fill:#D9EAF3,stroke:#0072B2,stroke-width:2px,color:#1B1F24
     classDef store fill:#E0ECE0,stroke:#2E7D32,stroke-width:2px,color:#1B1F24
     classDef trigger fill:#F1E7D9,stroke:#A35F00,stroke-width:2px,color:#1B1F24
     classDef external fill:#E9E9E9,stroke:#6E6E6E,stroke-width:2px,color:#1B1F24,stroke-dasharray:5 3
-    class code,clock,config,fsmod,winmod,shutdown,telemetry,axumgrp,httpc service
+    class code,clock,config,fsmod,winmod,idsmod,shutdown,telemetry,axumgrp,httpc,proxyid service
     class pm trigger
     class user person
-    class up,sink external
+    class up,sink,otel external
     class disk store
 ```
 
-Features and what they pull in: `shutdown` pulls `tokio`; `telemetry` pulls `tracing`, `tracing-subscriber`,
-`getrandom`; `axum` pulls `axum`, `serde`, `tracing`; `client` pulls `reqwest` (rustls). No feature is on
-by default. Always available: `time` only.
+Features and what they pull in: `ids` pulls `uuid`; `shutdown` pulls `tokio`; `telemetry` pulls `tracing`, `tracing-subscriber`,
+`getrandom`; `otlp` implies `telemetry` and pulls the `opentelemetry` crates and `reqwest` (rustls, blocking); `axum`
+pulls `axum`, `serde`, `tracing`; `client` pulls `reqwest` (rustls); `proxy-identity` pulls `axum`, `tower`,
+`tracing`; `cloudflare-access` pulls `proxy-identity`, `client`, `jsonwebtoken` (aws-lc-rs backend, already built for
+rustls), `serde`, `serde_json`; its one outbound call is the team's JWKS URL
+(`https://<team domain>/cdn-cgi/access/certs`), cached, refetched on an unknown `kid`. No feature is on by default.
+Always available: `time` only.
 
 ## Codemap
 
@@ -94,15 +102,18 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
 - `src/fs.rs` (always): `atomic_write` and `Mode` (temp file, sync, rename). Knows `std` only.
 - `src/window.rs` (always): `FixedWindows`, counts per key in fixed time windows, in memory. Takes a `Clock`; does not
   know what a key stands for.
+- `src/ids.rs` (`ids`): `new_id`, `parse_id`, `IdError`. `UUIDv7` only; knows no entity or table.
 - `src/shutdown.rs` (`shutdown`): `signal()` (ctrl-c, SIGTERM) and `drain()`. Knows `tokio`; not the server.
-- `src/telemetry.rs` (`telemetry`): `init`, `filter`, `Style`, request ids. The only module that reads the
-  environment (`RUST_LOG`, `JOURNAL_STREAM`, in `init`); the pure helpers take the values as arguments.
+- `src/telemetry.rs` (`telemetry`): `init`, `filter`, `Style`, request ids, and with `otlp` `init_with_otlp` and
+  `OtlpGuard` (a batch thread that posts spans, never events). The only module that reads the environment
+  (`RUST_LOG`, `JOURNAL_STREAM`, `OTEL_EXPORTER_OTLP_*`); the pure helpers take the values as arguments.
 - `src/error.rs` (`axum`): `ApiError`, `ErrorBody`, `INTERNAL_DETAIL`. Never puts a 500's cause in the body.
 - `src/health.rs` (`axum`): `liveness`, `readiness`, `Check`. Liveness touches no dependency; readiness reports a
   check's name and result, never its failure text.
 - `src/guard.rs` (`axum`): `CsrfGuard`, `SecurityHeaders`, `AllowedHosts` and their middleware. Builds on
   `error::ApiError`; knows no route or domain.
-- `src/http.rs` (`client`): `ClientConfig`, `client`, `strip_url`. Both timeouts are required; knows `reqwest` only.
+- `src/http.rs` (`client`): `ClientConfig`, `client`, `read_capped`, `BodyError`, `strip_url`. Timeouts are required (`streaming`: an idle limit, no total one), redirects refused unless same origin; knows `reqwest` only.
+- `src/proxy_identity.rs` (`proxy-identity`): `VerifiedProxyIdentity`, `Verdict`, `Provider`, `StripIdentityHeadersLayer`, `ProxyIdentityLayer`, `TailscaleServe`, and with `cloudflare-access` (`src/proxy_identity/cloudflare.rs`) `CloudflareAccess`, `CloudflareAccessConfig`. Strips spoofable proxy identity headers and verifies proxy-terminated identity; knows no session, user table or route policy.
 
 ## Flows
 
@@ -119,8 +130,10 @@ counts: values, not state machines.
 
 Each is enforced by `tests/architecture.rs` unless noted.
 
-- The environment is read in one place: `telemetry::init`. No other file in `src/` calls `std::env::var` or
-  `env::vars`, and `config` takes a lookup closure instead. (Test: `the_environment_is_read_only_in_telemetry_init`.)
+- The environment is read in one place: one private function of `telemetry`, used by `init` and `init_with_otlp`
+  (the OpenTelemetry crates read their own `OTEL_*` variables besides). No other file in `src/` calls `std::env::var`
+  or `env::vars`, and `config` takes a lookup closure instead. (Test:
+  `the_environment_is_read_only_in_telemetry_init`.)
 - `clock`, `config`, `fs` and `window` use no optional dependency (`axum`, `tokio`, `tracing`, `reqwest`, `serde`), so they work
   with no feature on. (Test: `always_on_modules_use_no_optional_dependency`.)
 - Every module behind a feature is declared with `#[cfg(feature = ...)]` in `src/lib.rs`, and `default = []`. (Test:

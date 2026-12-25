@@ -1,8 +1,11 @@
 # On a version tag (cut by `just release <version>`): call the org's reusable release workflow (evocaslab/.github,
 # README "Release kit"). It checks that the tag equals the Cargo version and is on main, runs fmt, clippy and the
 # tests, publishes to crates.io from the environment `crates-io` only while the repo variable PUBLISH_CRATES is `true`
-# (else that job is skipped), then creates the GitHub release with generated notes. A failed check or publish leaves
-# no release. Run it again for an existing tag: `gh workflow run release.yml --ref vX.Y.Z`.
+# (else that job is skipped), then creates the GitHub release. A failed check or publish leaves no release.
+# The reusable workflow only writes generated notes, so this file replaces them with the CHANGELOG.md section of the
+# version, and refuses the release before anything is published when that section is missing.
+# Run it again for an existing tag: `gh workflow run release.yml --ref vX.Y.Z`. No cache here, so a poisoned cache
+# cannot reach a release.
 # Keep the file name: the crates.io trusted publisher names it.
 name: release
 
@@ -18,11 +21,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  changelog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: CHANGELOG.md has a section for the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: scripts/release/notes.sh "$TAG" >/dev/null
+
   release:
-    uses: evocaslab/.github/.github/workflows/rust-lib-release.yml@81896f76e7cf9a5ae91b99ef424cdf30861b3295 # main
+    needs: changelog
+    uses: evocaslab/.github/.github/workflows/rust-lib-release.yml@196a2d5ba5a5b7ae1d8f8b051f53c6ddb62bfe02 # main
     permissions:
       contents: write # the GitHub release
-      id-token: write # crates.io trusted publishing (OIDC), used once the token secret is deleted
+      id-token: write # crates.io trusted publishing (OIDC), used while there is no token secret
     with:
       package: evocaslab-keel
       environment: crates-io
@@ -30,3 +48,24 @@ jobs:
       runs-on: ubuntu-latest
     secrets:
       CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+  notes:
+    needs: release
+    # The publish job inside `release` may be skipped, which would skip this job without the condition.
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # edit the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set the release notes from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          scripts/release/notes.sh "$TAG" >"$RUNNER_TEMP/release-notes.md"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/release-notes.md"

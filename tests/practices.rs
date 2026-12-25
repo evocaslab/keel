@@ -6,7 +6,7 @@ use axum::body::to_bytes;
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use keel::clock::{Clock, FixedClock, SystemClock};
-use keel::error::{ApiError, INTERNAL_DETAIL};
+use keel::error::{ApiError, ErrorBody, INTERNAL_DETAIL};
 use keel::health::{Check, liveness, readiness};
 use keel::telemetry::{self, REQUEST_ID_MAX, Style};
 use time::{Duration as Span, OffsetDateTime};
@@ -21,6 +21,59 @@ async fn json(
         parts.headers,
         serde_json::from_slice(&bytes).expect("json body"),
     )
+}
+
+// ids
+
+mod id_practices {
+    use keel::ids::{IdError, Uuid, new_id, parse_id};
+
+    const V7: &str = "01920f7a-1b2c-7def-8abc-0123456789ab";
+
+    #[test]
+    fn new_ids_are_version_7_and_increase_in_the_order_they_were_made() {
+        let ids: Vec<Uuid> = (0..10_000).map(|_| new_id()).collect();
+        assert!(ids.iter().all(|id| id.get_version_num() == 7));
+        assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+        // The text sorts the same way, for stores that keep it.
+        assert!(
+            ids.windows(2)
+                .all(|pair| pair[0].to_string() < pair[1].to_string())
+        );
+    }
+
+    #[test]
+    fn the_hyphenated_form_reads_in_either_case() {
+        let id = parse_id(V7).expect("a v7");
+        assert_eq!(id.to_string(), V7);
+        assert_eq!(parse_id(&V7.to_ascii_uppercase()), Ok(id));
+    }
+
+    #[test]
+    fn every_other_shape_is_malformed() {
+        let simple = V7.replace('-', "");
+        let braced = format!("{{{V7}}}");
+        let urn = format!("urn:uuid:{V7}");
+        let spaced = format!(" {V7}");
+        let not_hex = V7.replace('a', "g");
+        for text in ["", "not-a-uuid", &simple, &braced, &urn, &spaced, &not_hex] {
+            assert_eq!(parse_id(text), Err(IdError::Malformed), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn another_kind_of_uuid_is_not_an_id() {
+        for text in [
+            "00000000-0000-0000-0000-000000000000",
+            "ffffffff-ffff-ffff-ffff-ffffffffffff",
+            // Version 4.
+            "01920f7a-1b2c-4def-8abc-0123456789ab",
+            // Version 7 nibble, another variant.
+            "01920f7a-1b2c-7def-cabc-0123456789ab",
+        ] {
+            assert_eq!(parse_id(text), Err(IdError::NotVersion7), "{text:?}");
+        }
+    }
 }
 
 // clock
@@ -151,6 +204,36 @@ async fn an_internal_error_never_leaks_its_cause() {
     assert!(!body.to_string().contains("hunter2"));
 }
 
+#[tokio::test]
+async fn an_error_body_carries_a_request_id_when_set() {
+    let (_, _, body) = json(
+        ApiError::new(StatusCode::BAD_REQUEST, "bad_request", "missing field")
+            .with_request_id("req-42")
+            .into_response(),
+    )
+    .await;
+    assert_eq!(
+        body,
+        serde_json::json!({
+            "code": "bad_request",
+            "detail": "missing field",
+            "request_id": "req-42"
+        })
+    );
+
+    let (_, _, empty) = json(
+        ApiError::new(StatusCode::BAD_REQUEST, "bad_request", "missing field")
+            .with_request_id("")
+            .into_response(),
+    )
+    .await;
+    assert!(empty.get("request_id").is_none());
+
+    let parsed: ErrorBody =
+        serde_json::from_str(r#"{"code":"not_found","detail":"no such run"}"#).unwrap();
+    assert_eq!(parsed.request_id, None);
+}
+
 // health
 
 #[tokio::test]
@@ -216,6 +299,290 @@ fn an_unsafe_or_missing_request_id_is_replaced_by_a_random_one() {
         assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
     }
     assert_ne!(telemetry::request_id(None), telemetry::request_id(None));
+}
+
+#[test]
+fn request_id_from_prefers_valid_x_request_id_then_traceparent() {
+    let valid_tp = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    let trace_id = "4bf92f3577b34da6a3ce929d0e0e4736";
+
+    assert_eq!(
+        telemetry::request_id_from(Some("client-id"), Some(valid_tp)),
+        "client-id"
+    );
+    assert_eq!(telemetry::request_id_from(None, Some(valid_tp)), trace_id);
+    assert_eq!(
+        telemetry::request_id_from(Some("bad id"), Some(valid_tp)),
+        trace_id
+    );
+    assert_eq!(
+        telemetry::request_id_from(
+            None,
+            Some("  00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00  ")
+        ),
+        "0af7651916cd43dd8448eb211c80319c"
+    );
+}
+
+#[test]
+fn an_invalid_traceparent_is_replaced_by_a_random_request_id() {
+    for bad in [
+        "",
+        // Non-00 version and forbidden version ff.
+        "01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        // All-zero trace-id and all-zero parent-id.
+        "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01",
+        // Upper-case hex.
+        "00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00F067AA0BA902B7-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-0A",
+        // Wrong number of fields or wrong field lengths.
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-extra",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
+        "00-4bf92f3577b34da6a3ce929d0e0e473-00f067aa0ba902b7-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e47360-00f067aa0ba902b7-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-1",
+        // Non-hex character and inner whitespace.
+        "00-4bf92f3577b34da6a3ce929d0e0e473g-00f067aa0ba902b7-01",
+        "00-4bf92f3577b34da6a3ce929d0e0e4736 -00f067aa0ba902b7-01",
+    ] {
+        let id = telemetry::request_id_from(None, Some(bad));
+        assert_eq!(id.len(), 32, "{bad:?}");
+        assert!(id.bytes().all(|b| b.is_ascii_hexdigit()), "{bad:?}");
+        assert_ne!(id, "00000000000000000000000000000000", "{bad:?}");
+    }
+}
+
+// span export
+//
+// `init_with_otlp` reads the environment and installs a global subscriber, so each case runs `child`
+// in a process of its own with its own variables.
+
+#[cfg(feature = "otlp")]
+mod otlp_practices {
+    use std::io::{Read as _, Write as _};
+    use std::net::TcpListener;
+    use std::process::Command;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    use keel::telemetry::init_with_otlp;
+
+    const CHILD: &str = "KEEL_OTLP_CHILD";
+    const EVENT: &str = "event-text-that-stays-here";
+
+    #[cfg(target_os = "linux")]
+    fn threads() -> usize {
+        std::fs::read_dir("/proc/self/task").unwrap().count()
+    }
+
+    fn emit() {
+        let span = tracing::info_span!("exported-span", job = "nightly");
+        let _entered = span.enter();
+        tracing::info!("{EVENT}");
+        tracing::debug_span!("debug-only-span").in_scope(|| {});
+    }
+
+    #[test]
+    fn child() {
+        let Ok(mode) = std::env::var(CHILD) else {
+            return;
+        };
+        #[cfg(target_os = "linux")]
+        let before = threads();
+        let run = |mode: &str| {
+            let guard = init_with_otlp("info", "keel-test").unwrap();
+            println!("exporting={}", guard.is_exporting());
+            #[cfg(target_os = "linux")]
+            if mode == "off" {
+                assert_eq!(threads(), before, "no thread without an endpoint");
+            }
+            emit();
+            drop(guard);
+        };
+        if mode == "tokio" {
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async { run(&mode) });
+        } else {
+            run(&mode);
+        }
+    }
+
+    /// Runs `child` with `env` and returns what it printed.
+    fn run_child(mode: &str, env: &[(&str, &str)]) -> String {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", "otlp_practices::child", "--nocapture"])
+            .env_clear()
+            .env(CHILD, mode)
+            .env("NO_COLOR", "1")
+            .envs(env.iter().copied());
+        let output = command.output().unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.status.success(), "{text}");
+        text
+    }
+
+    /// A collector that accepts one request: its address, then the request head and body.
+    fn collector() -> (String, mpsc::Receiver<(String, Vec<u8>)>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0_u8; 4096];
+            loop {
+                let n = stream.read(&mut chunk).unwrap();
+                assert!(n > 0, "the request ended early");
+                request.extend_from_slice(&chunk[..n]);
+                let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") else {
+                    continue;
+                };
+                let head = String::from_utf8_lossy(&request[..end]).into_owned();
+                let length: usize = head
+                    .lines()
+                    .filter_map(|line| line.split_once(':'))
+                    .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                    .map(|(_, value)| value.trim().parse().unwrap())
+                    .unwrap();
+                if request.len() >= end + 4 + length {
+                    stream
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                        )
+                        .unwrap();
+                    sender.send((head, request[end + 4..].to_vec())).unwrap();
+                    break;
+                }
+            }
+        });
+        (address, receiver)
+    }
+
+    fn contains(body: &[u8], text: &str) -> bool {
+        body.windows(text.len()).any(|w| w == text.as_bytes())
+    }
+
+    fn assert_exported(head: &str, body: &[u8]) {
+        assert!(
+            head.starts_with("POST /api/default/v1/traces HTTP/1.1\r\n"),
+            "{head}"
+        );
+        assert!(
+            head.to_lowercase()
+                .contains("\r\nauthorization: basic dxnlcjpwdw=="),
+            "{head}"
+        );
+        assert!(head.contains("application/x-protobuf"), "{head}");
+        for sent in ["exported-span", "nightly", "keel-test"] {
+            assert!(contains(body, sent), "{sent} is missing");
+        }
+        assert!(!contains(body, EVENT), "an event left the process");
+        assert!(!contains(body, "debug-only-span"));
+    }
+
+    #[test]
+    fn spans_and_no_events_are_posted_with_the_authorization_header() {
+        let (address, request) = collector();
+        let base = format!("{address}/api/default");
+        let printed = run_child(
+            "sync",
+            &[
+                ("OTEL_EXPORTER_OTLP_ENDPOINT", &base),
+                (
+                    "OTEL_EXPORTER_OTLP_HEADERS",
+                    "authorization=Basic dXNlcjpwdw==",
+                ),
+            ],
+        );
+        let (head, body) = request.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_exported(&head, &body);
+        assert!(printed.contains("exporting=true"), "{printed}");
+        assert!(printed.contains(EVENT), "the log line is still written");
+    }
+
+    #[test]
+    fn export_works_in_a_tokio_runtime_whatever_rust_log_says() {
+        let (address, request) = collector();
+        let full = format!("{address}/api/default/v1/traces");
+        let printed = run_child(
+            "tokio",
+            &[
+                ("RUST_LOG", "error"),
+                ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", &full),
+                ("OTEL_EXPORTER_OTLP_TRACES_HEADERS", ""),
+                (
+                    "OTEL_EXPORTER_OTLP_HEADERS",
+                    "authorization=Basic%20dXNlcjpwdw==",
+                ),
+            ],
+        );
+        let (head, body) = request.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_exported(&head, &body);
+        assert!(!printed.contains(EVENT), "RUST_LOG filters the log lines");
+    }
+
+    #[test]
+    fn without_an_endpoint_it_is_init_and_starts_no_thread() {
+        for env in [
+            &[][..],
+            &[
+                ("OTEL_EXPORTER_OTLP_ENDPOINT", ""),
+                ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", ""),
+                ("OTEL_EXPORTER_OTLP_HEADERS", ""),
+            ],
+        ] {
+            let printed = run_child("off", env);
+            assert!(printed.contains("exporting=false"), "{printed}");
+            assert!(printed.contains(EVENT), "{printed}");
+            assert!(!printed.contains("OTLP"), "{printed}");
+        }
+    }
+
+    #[test]
+    fn a_bad_configuration_is_one_warning_without_the_values() {
+        let printed = run_child(
+            "off",
+            &[
+                ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1"),
+                ("OTEL_EXPORTER_OTLP_HEADERS", "Basic hunter2"),
+            ],
+        );
+        assert!(printed.contains("exporting=false"), "{printed}");
+        assert_eq!(printed.matches("OTLP span export is off").count(), 1);
+        assert!(!printed.contains("hunter2"), "{printed}");
+    }
+
+    #[test]
+    fn a_collector_that_is_down_never_fails_or_hangs_the_service() {
+        let started = Instant::now();
+        let printed = run_child(
+            "sync",
+            &[
+                // Port 1 on loopback refuses the connection.
+                ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1"),
+                ("OTEL_EXPORTER_OTLP_HEADERS", "authorization=hunter2"),
+            ],
+        );
+        assert!(started.elapsed() < Duration::from_secs(20));
+        assert!(printed.contains(EVENT), "{printed}");
+        assert!(
+            printed.contains("opentelemetry_sdk"),
+            "the operator sees the failed export: {printed}"
+        );
+        assert!(!printed.contains("hunter2"), "{printed}");
+    }
 }
 
 // shutdown
@@ -780,9 +1147,234 @@ mod fs_practices {
 mod http_practices {
     use std::time::Duration;
 
-    use keel::http::{ClientConfig, DEFAULT_USER_AGENT, client, strip_url};
+    use axum::Router;
+    use axum::extract::Path;
+    use axum::http::{StatusCode, header};
+    use axum::response::IntoResponse;
+    use axum::routing::get;
+    use keel::http::{BodyError, ClientConfig, DEFAULT_USER_AGENT, client, read_capped, strip_url};
+    #[cfg(feature = "cloudflare-access")]
+    use keel::proxy_identity::{HttpJwks, JwksSource};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    fn config() -> ClientConfig {
+        ClientConfig::new(Duration::from_secs(2), Duration::from_secs(5)).no_proxy()
+    }
+
+    /// A server whose `/same` redirects to its own `/next`, and `/away` to another origin.
+    async fn redirecting_server() -> String {
+        let other = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let away = format!("http://{}/next", other.local_addr().unwrap());
+        let app = Router::new()
+            .route(
+                "/same",
+                get(|| async { (StatusCode::FOUND, [(header::LOCATION, "/next")]) }),
+            )
+            .route(
+                "/away",
+                get(move || async move { (StatusCode::FOUND, [(header::LOCATION, away)]) }),
+            )
+            .route(
+                "/loop",
+                get(|| async { (StatusCode::FOUND, [(header::LOCATION, "/loop")]) }),
+            )
+            .route("/next", get(|| async { "followed" }));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let elsewhere = Router::new().route("/next", get(|| async { "elsewhere" }));
+        tokio::spawn(async move { axum::serve(other, elsewhere).await.unwrap() });
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        base
+    }
+
+    /// Answers one request with `response`, then keeps the connection open.
+    async fn raw_server(response: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/?token=abc", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0_u8; 4096];
+            let _ = stream.read(&mut buf).await.unwrap();
+            stream.write_all(response.as_bytes()).await.unwrap();
+            std::future::pending::<()>().await;
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn a_redirect_is_not_followed_by_default() {
+        let base = redirecting_server().await;
+        let answer = client(&config())
+            .unwrap()
+            .get(format!("{base}/same"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status().as_u16(), 302);
+    }
+
+    #[tokio::test]
+    async fn allowed_redirects_stay_on_the_same_origin() {
+        let base = redirecting_server().await;
+        let client = client(&config().same_origin_redirects()).unwrap();
+        for (path, status) in [("same", 200), ("away", 302), ("loop", 302)] {
+            let answer = client.get(format!("{base}/{path}")).send().await.unwrap();
+            assert_eq!(answer.status().as_u16(), status, "{path}");
+        }
+    }
+
+    /// `/hop/{n}` redirects `n` times on its own origin; the other routes leave it, each in one way.
+    async fn hopping_server() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let found = |to: String| (StatusCode::FOUND, [(header::LOCATION, to)]);
+        let app = Router::new()
+            .route(
+                "/hop/{n}",
+                get(move |Path(n): Path<u8>| async move {
+                    if n == 0 {
+                        "arrived".into_response()
+                    } else {
+                        found(format!("/hop/{}", n - 1)).into_response()
+                    }
+                }),
+            )
+            .route(
+                "/scheme",
+                get(move || async move { found(format!("https://127.0.0.1:{port}/hop/0")) }),
+            )
+            .route(
+                "/host",
+                get(move || async move { found(format!("http://localhost:{port}/hop/0")) }),
+            )
+            .route(
+                "/then-host",
+                get(move || async move { found("/host".to_owned()) }),
+            );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://127.0.0.1:{port}")
+    }
+
+    #[tokio::test]
+    async fn redirects_keep_scheme_and_host_on_every_hop_up_to_five() {
+        let base = hopping_server().await;
+        let client = client(&config().same_origin_redirects()).unwrap();
+        for (path, status) in [
+            ("scheme", 302),
+            ("host", 302),
+            ("then-host", 302),
+            ("hop/2", 200),
+            ("hop/5", 200),
+            ("hop/6", 302),
+        ] {
+            let answer = client.get(format!("{base}/{path}")).send().await.unwrap();
+            assert_eq!(answer.status().as_u16(), status, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_https_only_client_refuses_plain_http() {
+        let base = redirecting_server().await;
+        let error = client(&config().https_only())
+            .unwrap()
+            .get(format!("{base}/next"))
+            .send()
+            .await
+            .unwrap_err();
+        assert!(error.is_builder());
+    }
+
+    #[tokio::test]
+    async fn a_body_within_the_limit_is_read_whole() {
+        let url = raw_server("HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhello").await;
+        let response = client(&config()).unwrap().get(&url).send().await.unwrap();
+        assert_eq!(read_capped(response, 5).await.unwrap(), b"hello");
+    }
+
+    #[tokio::test]
+    async fn an_oversized_body_is_refused() {
+        // Declared too long (no byte of it is sent), and chunked with no declared length.
+        for head in [
+            "HTTP/1.1 200 OK\r\ncontent-length: 1000000\r\n\r\n",
+            "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n6\r\nhello!\r\n",
+        ] {
+            let url = raw_server(head).await;
+            let response = client(&config()).unwrap().get(&url).send().await.unwrap();
+            let error = read_capped(response, 5).await.unwrap_err();
+            assert!(matches!(error, BodyError::TooLarge { limit: 5 }), "{error}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stalled_body_ends_at_the_total_timeout_without_its_url() {
+        let url = raw_server("HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhe").await;
+        let cfg = ClientConfig::new(Duration::from_secs(1), Duration::from_millis(150)).no_proxy();
+        let response = client(&cfg).unwrap().get(&url).send().await.unwrap();
+        let error = read_capped(response, 5).await.unwrap_err();
+        assert!(matches!(&error, BodyError::Read(e) if e.is_timeout() && e.url().is_none()));
+    }
+
+    #[tokio::test]
+    async fn a_streaming_client_outlives_its_idle_limit_while_bytes_arrive() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0_u8; 4096];
+            let _ = stream.read(&mut buf).await.unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n")
+                .await
+                .unwrap();
+            // 1.5 s in all, three times the idle limit.
+            for _ in 0..15 {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                stream.write_all(b"1\r\nx\r\n").await.unwrap();
+            }
+            stream.write_all(b"0\r\n\r\n").await.unwrap();
+        });
+        let cfg = ClientConfig::streaming(Duration::from_secs(1), Duration::from_millis(500));
+        let response = client(&cfg.no_proxy())
+            .unwrap()
+            .get(&url)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(read_capped(response, 100).await.unwrap().len(), 15);
+    }
+
+    #[tokio::test]
+    async fn a_silent_stream_ends_at_the_idle_limit() {
+        // No answer at all, and an answer that stops after its first chunk.
+        for head in [
+            "",
+            "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n1\r\nx\r\n",
+        ] {
+            let url = raw_server(head).await;
+            let cfg = ClientConfig::streaming(Duration::from_secs(1), Duration::from_millis(150));
+            let outcome = tokio::time::timeout(Duration::from_secs(5), async {
+                match client(&cfg.no_proxy()).unwrap().get(&url).send().await {
+                    Err(error) => error.is_timeout(),
+                    Ok(response) => matches!(
+                        read_capped(response, 100).await,
+                        Err(BodyError::Read(error)) if error.is_timeout()
+                    ),
+                }
+            })
+            .await;
+            assert_eq!(outcome, Ok(true), "{head:?}");
+        }
+    }
+
+    #[cfg(feature = "cloudflare-access")]
+    #[tokio::test]
+    async fn an_oversized_key_set_is_refused() {
+        let url = raw_server("HTTP/1.1 200 OK\r\ncontent-length: 2000000\r\n\r\n").await;
+        let source = HttpJwks::new(client(&config()).unwrap(), url);
+        let error = source.fetch().await.unwrap_err();
+        assert!(error.contains("over 1048576 bytes"), "{error}");
+    }
 
     async fn echo_user_agent() -> (String, tokio::task::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -854,5 +1446,201 @@ mod http_practices {
         let stripped = strip_url(error);
         assert!(!stripped.to_string().contains("token=abc"));
         assert!(stripped.url().is_none());
+    }
+}
+
+// proxy identity
+
+mod proxy_identity_practices {
+    use std::net::SocketAddr;
+
+    use axum::Router;
+    use axum::body::Body;
+    use axum::extract::ConnectInfo;
+    use axum::http::{HeaderName, Request, StatusCode};
+    use axum::routing::get;
+    use keel::proxy_identity::{
+        IdentityKind, ProxyIdentityLayer, SPOOFABLE_IDENTITY_HEADERS, StripIdentityHeadersLayer,
+        TAILSCALE_USER_LOGIN, TAILSCALE_USER_NAME, TailscaleServe, Verdict, VerifiedProxyIdentity,
+    };
+    use tower::ServiceExt;
+
+    async fn echo_headers_and_verdict(req: Request<Body>) -> (StatusCode, String) {
+        let verdict = req.extensions().get::<Verdict>().cloned();
+        let has_spoofable = SPOOFABLE_IDENTITY_HEADERS
+            .iter()
+            .any(|name| req.headers().contains_key(*name));
+        let has_auth = req.headers().contains_key("authorization");
+        let summary = match verdict {
+            Some(Verdict::Verified(id)) => format!(
+                "verified:{}:{}:{has_spoofable}:{has_auth}",
+                id.provider, id.subject
+            ),
+            Some(Verdict::Absent) => format!("absent:{has_spoofable}:{has_auth}"),
+            Some(Verdict::Denied(_)) => format!("denied:{has_spoofable}:{has_auth}"),
+            None => format!("none:{has_spoofable}:{has_auth}"),
+        };
+        (StatusCode::OK, summary)
+    }
+
+    #[tokio::test]
+    async fn strip_layer_removes_every_spoofable_identity_header() {
+        let app = Router::new()
+            .route("/check", get(echo_headers_and_verdict))
+            .layer(StripIdentityHeadersLayer::new());
+
+        let mut builder = Request::builder()
+            .uri("/check")
+            .header("authorization", "Bearer ok");
+        for name in SPOOFABLE_IDENTITY_HEADERS {
+            builder = builder.header(*name, "forged");
+        }
+        let req = builder.body(Body::empty()).unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        assert_eq!(std::str::from_utf8(&bytes).unwrap(), "none:false:true");
+    }
+
+    #[tokio::test]
+    async fn strip_layer_also_removes_custom_extra_headers() {
+        let custom = HeaderName::from_static("x-custom-proxy-user");
+        let app = Router::new()
+            .route(
+                "/check",
+                get(|req: Request<Body>| async move {
+                    let present = req.headers().contains_key("x-custom-proxy-user");
+                    if present { "present" } else { "stripped" }
+                }),
+            )
+            .layer(StripIdentityHeadersLayer::new().with_headers([custom.clone()]));
+
+        let req = Request::builder()
+            .uri("/check")
+            .header(custom, "forged")
+            .body(Body::empty())
+            .unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        assert_eq!(std::str::from_utf8(&bytes).unwrap(), "stripped");
+    }
+
+    #[tokio::test]
+    async fn tailscale_serve_accepts_loopback_peer_on_loopback_listener_and_strips_headers() {
+        let listen: SocketAddr = "127.0.0.1:8080".parse().unwrap();
+        let peer: SocketAddr = "127.0.0.1:54321".parse().unwrap();
+        let app = Router::new()
+            .route("/check", get(echo_headers_and_verdict))
+            .layer(ProxyIdentityLayer::new(TailscaleServe::from_listen_addr(
+                listen,
+            )));
+
+        let mut req = Request::builder()
+            .uri("/check")
+            .header(TAILSCALE_USER_LOGIN, "alice@example.com")
+            .header(TAILSCALE_USER_NAME, "Alice")
+            .header("authorization", "Bearer ok")
+            .body(Body::empty())
+            .unwrap();
+        req.extensions_mut().insert(ConnectInfo(peer));
+
+        let res = app.oneshot(req).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        assert_eq!(
+            std::str::from_utf8(&bytes).unwrap(),
+            "verified:tailscale-serve:alice@example.com:false:true"
+        );
+    }
+
+    #[tokio::test]
+    async fn tailscale_serve_drops_forged_headers_from_non_loopback_or_missing_peer() {
+        let listen: SocketAddr = "127.0.0.1:8080".parse().unwrap();
+        let cases: &[(&str, Option<SocketAddr>)] = &[
+            ("public ipv4", Some("203.0.113.5:40000".parse().unwrap())),
+            ("lan ipv4", Some("192.168.1.10:40000".parse().unwrap())),
+            ("unknown peer", None),
+        ];
+
+        for (label, peer) in cases {
+            let app = Router::new()
+                .route("/check", get(echo_headers_and_verdict))
+                .layer(ProxyIdentityLayer::new(TailscaleServe::from_listen_addr(
+                    listen,
+                )));
+            let mut req = Request::builder()
+                .uri("/check")
+                .header(TAILSCALE_USER_LOGIN, "admin@example.com")
+                .header("cf-access-jwt-assertion", "forged")
+                .body(Body::empty())
+                .unwrap();
+            if let Some(addr) = peer {
+                req.extensions_mut().insert(ConnectInfo(*addr));
+            }
+            let res = app.oneshot(req).await.unwrap();
+            let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+                .await
+                .unwrap();
+            assert_eq!(
+                std::str::from_utf8(&bytes).unwrap(),
+                "denied:false:false",
+                "case {label}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn tailscale_serve_denies_when_listener_is_not_loopback_only() {
+        let listen: SocketAddr = "0.0.0.0:8080".parse().unwrap();
+        let peer: SocketAddr = "127.0.0.1:54321".parse().unwrap();
+        let app = Router::new()
+            .route("/check", get(echo_headers_and_verdict))
+            .layer(ProxyIdentityLayer::new(TailscaleServe::from_listen_addr(
+                listen,
+            )));
+
+        let mut req = Request::builder()
+            .uri("/check")
+            .header(TAILSCALE_USER_LOGIN, "alice@example.com")
+            .body(Body::empty())
+            .unwrap();
+        req.extensions_mut().insert(ConnectInfo(peer));
+
+        let res = app.oneshot(req).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        assert_eq!(std::str::from_utf8(&bytes).unwrap(), "denied:false:false");
+    }
+
+    #[test]
+    fn matches_is_exact_whole_address_lowercase_only() {
+        let id = VerifiedProxyIdentity {
+            provider: "tailscale-serve".to_owned(),
+            kind: IdentityKind::User,
+            subject: "Alice@Example.COM".to_owned(),
+            email: Some("Alice@Example.COM".to_owned()),
+            name: Some("Alice".to_owned()),
+        };
+
+        let cases = [
+            ("alice@example.com", true),
+            ("ALICE@EXAMPLE.COM", true),
+            ("alice+tag@example.com", false),
+            ("a.lice@example.com", false),
+            ("alice@example.org", false),
+            (" alice@example.com", false),
+            ("", false),
+        ];
+        for (candidate, expected) in cases {
+            assert_eq!(id.matches(candidate), expected, "candidate {candidate:?}");
+        }
+
+        let no_email = VerifiedProxyIdentity { email: None, ..id };
+        assert!(!no_email.matches("alice@example.com"));
     }
 }
