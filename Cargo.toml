@@ -40,6 +40,8 @@ otlp = [
 # `error`, `health` and `guard`: the JSON error body, the health responses, the CSRF guard and security headers for axum; pulls in `axum`, `serde`, `tracing`.
 axum = ["dep:axum", "dep:serde", "dep:tracing"]
 
+# `delivery`: compression (gzip, zstd), cache headers and `304` for axum; pulls in `axum`, `tower-http`, `sha2`, `tracing`.
+delivery = ["dep:axum", "dep:tower-http", "dep:sha2", "dep:tracing"]
 # `client`: `http::client` with required timeouts and no redirects, `read_capped` and `strip_url`; pulls in `reqwest` (rustls, no default features).
 client = ["dep:reqwest"]
 # `proxy-identity`: proxy identity types, `Provider` trait, header-stripping layer and Tailscale Serve; pulls in `axum` (with `tokio`, for `ConnectInfo`), `tower`, `tracing`.
@@ -57,19 +59,24 @@ opentelemetry_sdk = { version = "0.33", default-features = false, features = ["t
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
+sha2 = { version = "0.11.1", default-features = false, optional = true }
 time = { version = "0.3.55", default-features = false, features = ["std"] }
 tokio = { version = "1", default-features = false, features = ["signal", "time", "macros", "rt"], optional = true }
 tower = { version = "0.5", default-features = false, optional = true }
+tower-http = { version = "0.7.1", default-features = false, features = ["compression-gzip", "compression-zstd"], optional = true }
 tracing = { version = "0.1.44", optional = true }
 tracing-opentelemetry = { version = "0.34", default-features = false, optional = true }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "env-filter", "ansi", "std"], optional = true }
 uuid = { version = "1.29", default-features = false, features = ["std", "v7"], optional = true }
 
 [dev-dependencies]
-keel = { path = ".", package = "evocaslab-keel", features = ["ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access"] }
+keel = { path = ".", package = "evocaslab-keel", features = ["ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access", "delivery"] }
 axum = { version = "0.8.9", default-features = false, features = ["json", "tokio", "http1"] }
 tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }
+# The file services that `delivery` is used with, and a stream for its event-stream test.
+tower-http = { version = "0.7.1", default-features = false, features = ["fs"] }
+futures-util = { version = "0.3.34", default-features = false }
 # Test-only RSA key generation and JWK encoding for the Cloudflare Access tests.
 aws-lc-rs = "1.19.0"
 base64 = "0.23.1"

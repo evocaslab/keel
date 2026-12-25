@@ -6,6 +6,13 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+### Added
+
+- `delivery` (feature `delivery`): `delivery::apply` puts compression (gzip, zstd) and a `Cache-Control: no-store`
+  default around an axum router. Routes opt in to more: `revalidate` (`private, no-cache`, an `ETag`, `304`),
+  `immutable` (hashed build files), `shell` (`index.html`), and `secret` (never stored, never compressed).
+  `VersionTag` answers `304` before the work. Event streams are neither compressed nor buffered.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added: logo

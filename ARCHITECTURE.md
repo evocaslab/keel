@@ -1,11 +1,12 @@
 # Architecture
 
-Reviewed against the code on 2026-12-24.
+Reviewed against the code on 2026-12-25.
 
 keel is a Rust library (a crate, delivered as a git tag and, once the release workflow's publish job is switched on,
 as `evocaslab-keel` on crates.io) with the basics every evocaslab web
 service needs: a testable clock, config loading, atomic file writes, graceful shutdown, tracing setup, the JSON error
-body, health responses, CSRF and security-header guards for axum, an HTTP client with required timeouts,
+body, health responses, CSRF and security-header guards, compression and cache headers for axum, an HTTP client with
+required timeouts,
 fixed-window counters and sortable ids. It has no
 process of its own: a service links it, and the "Words inside the library and in callers" table in the README says what
 keel never knows (domain words).
@@ -45,7 +46,7 @@ parts inside it, with the cargo feature each needs (`Cargo.toml`, `[features]`).
 ```mermaid
 flowchart TB
     accTitle: Containers
-    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config, fs and window. Feature-gated modules are ids, shutdown, telemetry, the axum group of error, health and guard, the http client, and proxy_identity.
+    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config, fs and window. Feature-gated modules are ids, shutdown, telemetry, the axum group of error, health and guard, delivery, the http client, and proxy_identity.
     subgraph proc["Service process"]
         code["Service code [Rust, owns the domain]"]
         subgraph core["keel always on"]
@@ -59,6 +60,7 @@ flowchart TB
             shutdown["shutdown [feature shutdown]"]
             telemetry["telemetry [features telemetry, otlp]"]
             axumgrp["error, health, guard [feature axum]"]
+            deliverymod["delivery [feature delivery]"]
             httpc["http [feature client]"]
             proxyid["proxy_identity [feature proxy-identity]"]
         end
@@ -76,7 +78,7 @@ flowchart TB
     classDef store fill:#E0ECE0,stroke:#2E7D32,stroke-width:2px,color:#1B1F24
     classDef trigger fill:#F1E7D9,stroke:#A35F00,stroke-width:2px,color:#1B1F24
     classDef external fill:#E9E9E9,stroke:#6E6E6E,stroke-width:2px,color:#1B1F24,stroke-dasharray:5 3
-    class code,clock,config,fsmod,winmod,idsmod,shutdown,telemetry,axumgrp,httpc,proxyid service
+    class code,clock,config,fsmod,winmod,idsmod,shutdown,telemetry,axumgrp,deliverymod,httpc,proxyid service
     class pm trigger
     class user person
     class up,sink,otel external
@@ -85,7 +87,7 @@ flowchart TB
 
 Features and what they pull in: `ids` pulls `uuid`; `shutdown` pulls `tokio`; `telemetry` pulls `tracing`, `tracing-subscriber`,
 `getrandom`; `otlp` implies `telemetry` and pulls the `opentelemetry` crates and `reqwest` (rustls, blocking); `axum`
-pulls `axum`, `serde`, `tracing`; `client` pulls `reqwest` (rustls); `proxy-identity` pulls `axum`, `tower`,
+pulls `axum`, `serde`, `tracing`; `delivery` pulls `axum`, `tower-http` (gzip, zstd), `sha2`, `tracing`; `client` pulls `reqwest` (rustls); `proxy-identity` pulls `axum`, `tower`,
 `tracing`; `cloudflare-access` pulls `proxy-identity`, `client`, `jsonwebtoken` (aws-lc-rs backend, already built for
 rustls), `serde`, `serde_json`; its one outbound call is the team's JWKS URL
 (`https://<team domain>/cdn-cgi/access/certs`), cached, refetched on an unknown `kid`. No feature is on by default.
@@ -112,6 +114,9 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
   check's name and result, never its failure text.
 - `src/guard.rs` (`axum`): `CsrfGuard`, `SecurityHeaders`, `AllowedHosts` and their middleware. Builds on
   `error::ApiError`; knows no route or domain.
+- `src/delivery.rs` (`delivery`): `apply` (compression, the `no-store` default), the marks `revalidate`, `immutable`,
+  `shell` and `secret`, `VersionTag`. Compression is tower-http's; serving files stays with the service. Knows no
+  route, session or user: the caller is a string in `VersionTag`'s scope.
 - `src/http.rs` (`client`): `ClientConfig`, `client`, `read_capped`, `BodyError`, `strip_url`. Timeouts are required (`streaming`: an idle limit, no total one), redirects refused unless same origin; knows `reqwest` only.
 - `src/proxy_identity.rs` (`proxy-identity`): `VerifiedProxyIdentity`, `Verdict`, `Provider`, `StripIdentityHeadersLayer`, `ProxyIdentityLayer`, `TailscaleServe`, and with `cloudflare-access` (`src/proxy_identity/cloudflare.rs`) `CloudflareAccess`, `CloudflareAccessConfig`. Strips spoofable proxy identity headers and verifies proxy-terminated identity; knows no session, user table or route policy.
 
@@ -120,6 +125,9 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
 None drawn. A request through the guards is a chain of axum layers (`allowed_hosts`, `security_headers`, `csrf`,
 then the handler); failures answer through `ApiError`. The order is the service's choice, shown in the `guard.rs`
 module doc. The modules form no separate contexts, so there is no context map.
+
+`delivery::apply` wraps the finished router: the request passes `defaults`, compression, then the route's mark and the
+handler; the answer goes back the same way, so `defaults` sees the final headers.
 
 ## State machines
 
@@ -140,6 +148,8 @@ Each is enforced by `tests/architecture.rs` unless noted.
   `features_gate_the_optional_modules`.)
 - A 500 never leaks its cause, and a `Secret` never prints: pinned by `tests/practices.rs` and the unit tests in
   `src/config.rs`.
+- With `delivery::apply`, an answer nobody marked is `no-store`, and only a found, non-HTML file is `immutable`. (Tests:
+  `tests/delivery.rs`.)
 - The guards are strict by default but not applied by default: `CsrfGuard::new()` checks Origin and `Sec-Fetch-Site`,
   and `SecurityHeaders::new()` sets nosniff, DENY framing, `no-referrer` and `DEFAULT_CSP` with HSTS off; a service
   still adds `guard::csrf` and `guard::security_headers` as layers, and keel cannot enforce that (the README example
