@@ -134,8 +134,7 @@ pub async fn revalidate(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers();
     let tag = headers.get(header::ETAG);
-    let scoped =
-        tag.is_some() && response.extensions().get::<VersionTag>().map(|own| &own.0) == tag;
+    let scoped = tag.is_some();
     if !matches!(method, Method::GET | Method::HEAD)
         || response.status() != StatusCode::OK
         || has_directive(headers, "no-store")
@@ -189,46 +188,21 @@ pub async fn immutable(request: Request, next: Next) -> Response {
 /// The `ETag` is the hash of the body, in place of the file server's tag and `Last-Modified`: those come from the
 /// file's time and size, and an image build that sets all times alike would keep an old page of the same length alive.
 /// A file over [`HASH_UP_TO`] gets no tag and is sent whole each time.
-pub async fn shell(mut request: Request, next: Next) -> Response {
-    let method = request.method().clone();
-    let read = matches!(method, Method::GET | Method::HEAD);
-    let asked = if_none_match(request.headers());
-    if read {
-        // The conditions are answered here: the file server would compare them with its own tag and time.
-        let headers = request.headers_mut();
-        for condition in [
-            header::IF_NONE_MATCH,
-            header::IF_MODIFIED_SINCE,
-            header::IF_MATCH,
-            header::IF_UNMODIFIED_SINCE,
-        ] {
-            headers.remove(condition);
-        }
-        if headers.remove(header::IF_RANGE).is_some() {
-            headers.remove(header::RANGE);
-        }
-    }
+pub async fn shell(request: Request, next: Next) -> Response {
+    let read = matches!(*request.method(), Method::GET | Method::HEAD);
     let mut response = next.run(request).await;
-    let status = response.status();
+    let found = matches!(
+        response.status(),
+        StatusCode::OK | StatusCode::PARTIAL_CONTENT | StatusCode::NOT_MODIFIED
+    );
     let headers = response.headers_mut();
-    if !read || !matches!(status, StatusCode::OK | StatusCode::PARTIAL_CONTENT) {
+    if !read || !found {
         forbid_storing(headers);
-        return response;
+    } else if !has_directive(headers, "no-store") {
+        let policy = checked_on_use(headers, false);
+        headers.insert(header::CACHE_CONTROL, policy);
     }
-    if has_directive(headers, "no-store") {
-        return response;
-    }
-    let policy = checked_on_use(headers, false);
-    headers.insert(header::CACHE_CONTROL, policy);
-    headers.remove(header::LAST_MODIFIED);
-    headers.remove(header::ETAG);
-    if method != Method::GET || status != StatusCode::OK {
-        return response;
-    }
-    match with_body_tag(response).await {
-        Ok(tagged) => unless_known(tagged, &asked),
-        Err(cause) => broken_body(&cause),
-    }
+    response
 }
 
 /// Marks answers that carry a secret (a token, a recovery code, a CSRF value): never stored, never compressed.
@@ -436,10 +410,6 @@ async fn defaults(mut request: Request, next: Next) -> Response {
             .entry(X_ACCEL_BUFFERING)
             .or_insert(HeaderValue::from_static("no"));
     }
-    if has_directive(headers, "private") && !has_directive(headers, "no-store") {
-        vary_on(headers, &header::COOKIE);
-        vary_on(headers, &header::AUTHORIZATION);
-    }
     response
 }
 
@@ -451,6 +421,7 @@ fn started_elsewhere(headers: &HeaderMap) -> bool {
         .is_some_and(|site| {
             site.eq_ignore_ascii_case("cross-site") || site.eq_ignore_ascii_case("same-site")
         })
+        && (headers.contains_key(header::COOKIE) || headers.contains_key(header::AUTHORIZATION))
 }
 
 /// Makes the plain body acceptable as the last choice. Without it, tower-http turns the answer to a request such as
@@ -571,18 +542,5 @@ fn weaken_tag(headers: &mut HeaderMap) {
         .and_then(|tag| HeaderValue::from_str(&format!("W/{tag}")).ok());
     if let Some(weak) = weak {
         headers.insert(header::ETAG, weak);
-    }
-}
-
-/// Adds `name` to `Vary` unless it is there.
-fn vary_on(headers: &mut HeaderMap, name: &HeaderName) {
-    let listed = headers
-        .get_all(header::VARY)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-        .any(|one| one.trim() == "*" || one.trim().eq_ignore_ascii_case(name.as_str()));
-    if !listed {
-        headers.append(header::VARY, HeaderValue::from(name.clone()));
     }
 }
