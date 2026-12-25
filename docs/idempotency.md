@@ -85,7 +85,7 @@ What follows for the app:
 
 ## What `MemoryStore` does not protect from
 
-- **A restart or a deploy**: every key is forgotten, and a repeat runs again.
+- **A restart or a deploy** (use `PostgresStore`): every key is forgotten, and a repeat runs again.
 - **A second instance**: each process has its own keys.
 - **A key that was forgotten to make room**: its repeat runs again. A caller over `per_caller` (a tenth of the store
   unless set) loses their own oldest answered key. In a full store the caller who holds the most keys loses theirs, so
@@ -121,92 +121,42 @@ after the handler returned: its body fails (500 with `Idempotency-Stored: false`
 
 A request body over `request_max` is refused with 413 and a path over 2 KiB with 414, before the handler runs.
 
-## A PostgreSQL store (not built yet)
+## A PostgreSQL store (feature `idempotency-postgres`)
 
-It needs a migration in each app, so it is not part of this module. [tests/idempotency_store.rs](../tests/idempotency_store.rs)
-is the same store on a small stand-in database, with the tests such a store must pass. The SQL below is a sketch that was
-never run: test it against a real PostgreSQL first.
+`idempotency::postgres::PostgresStore` keeps keys and answers in the app's database: they survive a restart, and every
+instance sees them.
+
+1. Copy the migration ([migrations/postgres](../migrations/postgres), also `postgres::SCHEMA`) into the app's
+   migrations. It makes the table `keel_idempotency_key` and the sequence `keel_idempotency_token`.
+2. `PostgresStore::new(pool, lifetime, Arc::new(SystemClock))`, then `Idempotency::new(Arc::new(store))`.
+3. Call `store.purge()` on a timer (hourly is enough): it deletes the expired keys.
+
+sqlx is built without TLS; an app whose database is reached over a network turns on one of sqlx's `tls-` features.
 
 The rule that makes it stronger than memory: **the key is marked as done in the transaction that does the work**. Then
-there is no moment where the thing exists and the key does not. keel's part is only the `Claim` (the key and a token) in
-the request's extensions; the transaction type stays in the store's own method:
+there is no moment where the thing exists and the key does not:
 
 ```rust,ignore
 async fn create_order(State(pool): State<PgPool>, Extension(claim): Extension<Claim>, ...) -> Result<Response, AppError> {
     let mut tx = pool.begin().await?;
     insert_order(&mut tx, ...).await?;
-    PgStore::done_in(&mut tx, &claim).await?; // no row matched: an error, and the work rolls back
+    PostgresStore::done_in(&mut tx, &claim).await?; // the key is no longer held: an error, and the work rolls back
     tx.commit().await?;
     ...
 }
 ```
 
-```sql
-create sequence idempotency_token;
-create table idempotency_key (
-    caller       text        not null,
-    method       text        not null,
-    path         text        not null,
-    key          text        not null,
-    token        bigint      not null,
-    fingerprint  bytea       not null,
-    leased_until timestamptz not null,
-    expires_at   timestamptz not null,
-    state        text        not null default 'running' check (state in ('running', 'done', 'unknown')),
-    status       smallint,           -- null: no answer stored
-    headers      bytea,
-    body         bytea,
-    primary key (caller, method, path, key)
-);
-create index on idempotency_key (expires_at);
-
--- begin, committed at once: a row came back means Started; otherwise read the row to say which other answer it is.
--- $6 is the lease, $7 the lifetime, $8 is true only when every route on this store calls done_in.
-insert into idempotency_key (caller, method, path, key, token, fingerprint, leased_until, expires_at)
-values ($1, $2, $3, $4, nextval('idempotency_token'), $5, now() + $6, now() + $7)
-on conflict (caller, method, path, key) do update
-    set token = excluded.token, leased_until = excluded.leased_until, expires_at = excluded.expires_at
-    where $8 and idempotency_key.state = 'running' and idempotency_key.leased_until <= now()
-        and idempotency_key.fingerprint = excluded.fingerprint
-returning token;
-
--- done_in, in the transaction of the work: exactly one row, or roll back.
-update idempotency_key set state = 'done'
-where (caller, method, path, key) = ($1, $2, $3, $4) and token = $5 and state = 'running';
-
--- complete: one row, or an error.
-update idempotency_key set state = 'done', status = $6, headers = $7, body = $8
-where (caller, method, path, key) = ($1, $2, $3, $4) and token = $5 and state <> 'unknown';
-
--- release.
-delete from idempotency_key
-where (caller, method, path, key) = ($1, $2, $3, $4) and token = $5 and state = 'running';
-
--- seal, only when $8 above is false; $6 is 'unknown' or, for NotStored, 'done'.
-update idempotency_key set state = $6
-where (caller, method, path, key) = ($1, $2, $3, $4) and token = $5 and state = 'running';
-
--- cleanup, by a timer: again until it deletes fewer than 1000 rows.
-delete from idempotency_key where ctid in (
-    select ctid from idempotency_key where expires_at <= now() limit 1000 for update skip locked
-);
-```
-
-How `begin` reads a row it did not get, in this order:
-
-| Row | Answer |
+| Setting | Use it when |
 | --- | --- |
-| no row any more (released or cleaned up in between) | insert again |
-| another fingerprint | `Mismatch` |
-| `done` with a status | `Replay` |
-| `done` without one | `Sealed::NotStored` |
-| `unknown`, or `running` after its lease | `Sealed::Unknown` |
-| `running` | `InProgress` |
+| nothing (the default) | some route has an effect elsewhere (a mail, a payment), or does not call `done_in`: a run that died keeps its key as "outcome unknown" |
+| `commits_with_work()` | **every** route on this store calls `done_in` and does nothing outside that transaction: a run that did not commit is taken again when its lease is over, also after a 500 |
+| `lease(..)` (10 minutes) | `run_max` is raised: the lease must stay longer than it |
+| `unknown_lifetime(..)` (1 hour) | as in `MemoryStore`; it applies to a run that was stopped or failed, a run that ended with its process keeps the key for the whole lifetime |
 
-- **The unknown state** is for a store with a route whose effect is elsewhere (a mail, a payment): nobody knows whether
-  it happened, so the key is never taken again. `seal` must not block, so it hands its statement to a task; when that
-  is lost, the end of the lease says the same.
-- When every route calls `done_in`, `seal` does nothing: a committed key is done, and any other did nothing, so it is
-  taken again after its lease. Until then a repeat gets 409 `idempotency_in_progress`, also after a 500.
-- **Times**: the lease is longer than `run_max`, and the lifetime longer than the lease, so the cleanup never deletes a
-  key that runs. An expired row still counts until the cleanup deletes it.
+What differs from `MemoryStore`:
+
+- **No bound per caller**: one caller can fill the table with keys. Limit the request rate in front of the layer.
+- **The clock is the app's**: instances must agree on the time to well within the lease.
+- **The table holds stored answers**, so one person's data: include it in backups and privacy records, and delete a
+  person's rows by `caller` when you delete the person.
+- `seal` hands its write to a task; when that is lost, the end of the lease says the same.

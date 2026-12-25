@@ -13,7 +13,7 @@ extra_stages() {
   if [[ "$1" == "full" ]]; then
     stage cargo-doc env RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
     stage cargo-features scripts/quality/check-features.sh
-    stage cargo-test cargo test --all-features --locked
+    stage cargo-test scripts/quality/with-postgres.sh cargo test --all-features --locked
     stage cargo-shear cargo shear --deny-warnings
     stage cargo-deny cargo deny check
   fi

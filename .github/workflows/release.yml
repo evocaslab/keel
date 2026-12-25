@@ -43,6 +43,8 @@ jobs:
       id-token: write # crates.io trusted publishing (OIDC), used while there is no token secret
     with:
       package: evocaslab-keel
+      # The default command, with the PostgreSQL that the tests of `idempotency-postgres` need.
+      test-command: scripts/quality/with-postgres.sh cargo test --workspace --locked
       environment: crates-io
       # Always hosted, whatever the variable RUNNER says: a public repo never uses a self-hosted runner.
       runs-on: ubuntu-latest

@@ -13,7 +13,7 @@ q-check:
 # Tests only (cargo test and the script tests, no fixers); exit code = test result
 [group('quality')]
 q-test *args:
-    cargo test --all-features --locked {{ args }}
+    scripts/quality/with-postgres.sh cargo test --all-features --locked {{ args }}
     uv run pytest
 
 # Exit 0 if the current clean tree passed `just q-check` (in any worktree)

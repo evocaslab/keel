@@ -93,9 +93,9 @@ This file holds only what is specific to this repo; it wins where the two differ
 - `just q-check`: full gate (`scripts/quality/gate.sh full`): fixers, then the cargo hooks of
   `.pre-commit-config.yaml` (`cargo fmt --all --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings`,
   `cargo doc --no-deps` with `-D warnings`, `scripts/quality/check-features.sh` (each feature compiles alone),
-  `cargo test --all-features --locked`, `cargo shear --deny-warnings`, `cargo deny check`), then the script
+  `scripts/quality/with-postgres.sh cargo test --all-features --locked` (a throwaway PostgreSQL in Docker), `cargo shear --deny-warnings`, `cargo deny check`), then the script
   checks (ruff, type hatches, basedpyright, pytest); logs in `.quality/logs/`; on a clean tree it records a pass that
-  `just q-passed` checks. `just q-test` runs `cargo test` and pytest only.
+  `just q-passed` checks. `just q-test` runs `cargo test` (with that PostgreSQL) and pytest only.
 - `just q-type-hatches` (a gate stage, `scripts/quality/check_type_hatches.py`): fails on a `cast`,
   `# type: ignore` or `# pyright: ignore` without a reason comment on its line or just above.
 - `just q-architecture` (a gate stage, `scripts/docs/check_architecture.py`): `ARCHITECTURE.md` has its review date,

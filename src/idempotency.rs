@@ -97,6 +97,9 @@ use tracing::Instrument as _;
 use crate::clock::Clock;
 use crate::error::ApiError;
 
+#[cfg(feature = "idempotency-postgres")]
+pub mod postgres;
+
 /// The request header that carries the key.
 pub const IDEMPOTENCY_KEY: HeaderName = HeaderName::from_static("idempotency-key");
 
