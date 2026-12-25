@@ -106,21 +106,21 @@ impl DatabaseStore {
         transaction.claims.push(claim);
     }
 
-    fn take(&self, key: &Key, fingerprint: Fingerprint) -> Result<Begin, StoreError> {
+    fn take(&self, key: &Key, fingerprint: Fingerprint) -> Begin {
         let now = self.0.clock.now();
         let mut tables = self.0.tables();
         if let Some(row) = tables.keys.get(key) {
             if row.fingerprint != fingerprint {
-                return Ok(Begin::Mismatch);
+                return Begin::Mismatch;
             }
             if let Some(answer) = &row.answer {
-                return Ok(Begin::Replay(answer.clone()));
+                return Begin::Replay(answer.clone());
             }
             if row.done {
-                return Ok(Begin::Sealed(Sealed::NotStored));
+                return Begin::Sealed(Sealed::NotStored);
             }
             if row.leased_until > now {
-                return Ok(Begin::InProgress);
+                return Begin::InProgress;
             }
             // Not done after its lease: the work never committed, and its token stops it from now on.
         }
@@ -136,7 +136,7 @@ impl DatabaseStore {
                 answer: None,
             },
         );
-        Ok(Begin::Started(token))
+        Begin::Started(token)
     }
 
     fn answer(&self, claim: &Claim, answer: Option<StoredResponse>) -> Result<(), StoreError> {
@@ -157,7 +157,7 @@ impl Store for DatabaseStore {
         key: &Key,
         fingerprint: Fingerprint,
     ) -> impl Future<Output = Result<Begin, StoreError>> + Send {
-        ready(self.take(key, fingerprint))
+        ready(Ok(self.take(key, fingerprint)))
     }
 
     fn complete(
