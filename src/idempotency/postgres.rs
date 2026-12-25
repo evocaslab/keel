@@ -232,7 +232,7 @@ impl Store for PostgresStore {
             .unzip();
         let completed = sqlx::query(
             "update keel_idempotency_key \
-             set state = 'done', status = $3, header_names = $4, header_values = $5, body = $6 \
+             set state = 'done', status = $3, header_names = $4, header_values = $5, body = $6, expires_at = $7 \
              where scope = $1 and token = $2 and state <> 'unknown'",
         )
         .bind(scope(&claim.key))
@@ -241,6 +241,8 @@ impl Store for PostgresStore {
         .bind(names)
         .bind(values)
         .bind(answer.as_ref().map(|answer| &answer.body[..]))
+        // As in `MemoryStore`, the lifetime of an answer starts when the run ends.
+        .bind(self.clock.now().saturating_add(self.lifetime))
         .execute(&self.pool)
         .await
         .map_err(failed)?;
@@ -271,16 +273,14 @@ impl Store for PostgresStore {
         };
         let scope = scope(&claim.key);
         let pool = self.pool.clone();
-        let (state, expires_at) = match why {
-            Sealed::NotStored => ("done", None),
-            Sealed::Unknown => (
-                "unknown",
-                Some(self.clock.now().saturating_add(self.unknown_lifetime)),
-            ),
+        let (state, lifetime) = match why {
+            Sealed::NotStored => ("done", self.lifetime),
+            Sealed::Unknown => ("unknown", self.unknown_lifetime),
         };
+        let expires_at = self.clock.now().saturating_add(lifetime);
         runtime.spawn(async move {
             let sealed = sqlx::query(
-                "update keel_idempotency_key set state = $3, expires_at = coalesce($4, expires_at) \
+                "update keel_idempotency_key set state = $3, expires_at = $4 \
                  where scope = $1 and token = $2 and state = 'running'",
             )
             .bind(scope)

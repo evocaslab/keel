@@ -30,6 +30,8 @@ const PRINT: Fingerprint = Fingerprint([0; 32]);
 
 /// One test's database, and the clock of its stores.
 struct Database {
+    server: PgConnectOptions,
+    name: String,
     options: PgConnectOptions,
     pool: PgPool,
     clock: Arc<FixedClock>,
@@ -54,7 +56,7 @@ impl Database {
             .await
             .expect("create the database");
         admin.close().await;
-        let options = server.database(&name);
+        let options = server.clone().database(&name);
         let pool = connect(options.clone()).await;
         sqlx::raw_sql(SCHEMA)
             .execute(&pool)
@@ -65,6 +67,8 @@ impl Database {
             .await
             .expect("the app's table");
         Self {
+            server,
+            name,
             options,
             pool,
             clock: Arc::new(FixedClock::new(OffsetDateTime::UNIX_EPOCH)),
@@ -80,6 +84,33 @@ impl Database {
             .fetch_one(&self.pool)
             .await
             .expect("count")
+    }
+}
+
+/// A server named by `KEEL_TEST_DATABASE_URL` outlives the run, so each test removes its database, also when it fails.
+impl Drop for Database {
+    fn drop(&mut self) {
+        let server = self.server.clone();
+        let sql = format!("drop database {} with (force)", self.name);
+        // A thread of its own: a destructor cannot await, and the test's runtime is busy running it.
+        let dropped = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("a runtime");
+            runtime.block_on(async {
+                let admin = connect(server).await;
+                let dropped = sqlx::query(AssertSqlSafe(sql)).execute(&admin).await;
+                admin.close().await;
+                dropped.map(drop)
+            })
+        })
+        .join();
+        assert!(
+            std::thread::panicking() || matches!(dropped, Ok(Ok(()))),
+            "the test database {} was not dropped",
+            self.name
+        );
     }
 }
 
@@ -239,6 +270,19 @@ async fn a_run_past_its_lease_is_unknown_until_its_lifetime_ends() {
         Begin::Sealed(Sealed::Unknown)
     ));
     database.clock.advance(LIFETIME);
+    start(&store, &key("k1")).await;
+}
+
+#[tokio::test]
+async fn the_lifetime_of_an_answer_starts_when_the_run_ends() {
+    let database = Database::new().await;
+    let store = database.store();
+    let claim = start(&store, &key("k1")).await;
+    database.clock.advance(Duration::hours(1));
+    store.complete(&claim, Some(answer())).await.expect("kept");
+    database.clock.advance(LIFETIME - Duration::minutes(1));
+    assert!(matches!(begin(&store, &key("k1")).await, Begin::Replay(_)));
+    database.clock.advance(Duration::minutes(1));
     start(&store, &key("k1")).await;
 }
 
