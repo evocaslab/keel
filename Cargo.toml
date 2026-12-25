@@ -46,6 +46,8 @@ client = ["dep:reqwest"]
 proxy-identity = ["dep:axum", "axum/tokio", "dep:tower", "dep:tracing"]
 # `cloudflare-access`: the Cloudflare Access provider (JWT + JWKS) in `proxy_identity`; pulls in `proxy-identity`, `client`, `jsonwebtoken` (aws-lc-rs backend, already built for rustls), `serde`, `serde_json`.
 cloudflare-access = ["proxy-identity", "client", "dep:jsonwebtoken", "dep:serde", "dep:serde_json"]
+# `idempotency`: the `Idempotency-Key` layer and its in-memory store; pulls in `axum` (feature `axum`, for the error body), `sha2`, `tower`.
+idempotency = ["axum", "dep:sha2", "dep:tower", "tower/util"]
 
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["json"], optional = true }
@@ -57,6 +59,7 @@ opentelemetry_sdk = { version = "0.33", default-features = false, features = ["t
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
+sha2 = { version = "0.11.3", optional = true }
 time = { version = "0.3.55", default-features = false, features = ["std"] }
 tokio = { version = "1", default-features = false, features = ["signal", "time", "macros", "rt"], optional = true }
 tower = { version = "0.5", default-features = false, optional = true }
@@ -66,7 +69,7 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 uuid = { version = "1.29", default-features = false, features = ["std", "v7"], optional = true }
 
 [dev-dependencies]
-keel = { path = ".", package = "evocaslab-keel", features = ["ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access"] }
+keel = { path = ".", package = "evocaslab-keel", features = ["ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access", "idempotency"] }
 axum = { version = "0.8.9", default-features = false, features = ["json", "tokio", "http1"] }
 tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }
@@ -75,6 +78,8 @@ aws-lc-rs = "1.19.0"
 base64 = "0.23.1"
 # Property tests with shrinking (tests/properties.rs); dev-only, consumers never build it.
 proptest = "1.12.0"
+# Only for the test body of unknown length (tests/idempotency.rs).
+http-body = "1"
 
 [lints.rust]
 missing_docs = "deny"

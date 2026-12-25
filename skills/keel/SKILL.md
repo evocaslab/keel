@@ -1,6 +1,6 @@
 ---
 name: keel
-description: Use the keel Rust library (clock, config secrets, atomic file writes, graceful shutdown, tracing init, JSON error body, health routes, host and CSRF guards, HTTP client with timeouts, fixed-window counters) in a Rust web service. Use when a Cargo.toml depends on keel, or when you add time, config, shutdown, logging, errors, health checks, request guards, write limits or an HTTP client to a service that could use it.
+description: Use the keel Rust library (clock, config secrets, atomic file writes, graceful shutdown, tracing init, JSON error body, health routes, host and CSRF guards, HTTP client with timeouts, fixed-window counters) in a Rust web service. Use when a Cargo.toml depends on keel, or when you add time, config, shutdown, logging, errors, health checks, request guards, write limits, idempotency keys or an HTTP client to a service that could use it.
 license: MIT OR Apache-2.0
 ---
 
@@ -23,7 +23,7 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
    never a branch: `keel = { git = "https://github.com/evocaslab/keel", tag = "vX.Y.Z", package = "evocaslab-keel" }`
    (the package is `evocaslab-keel` after v0.5.1, the import stays `keel`).
    Features: `shutdown` (tokio), `telemetry` (tracing), `axum` (error, health, guard), `client` (reqwest),
-   `proxy-identity` (axum, tower, tracing); `clock`, `config`, `fs` and `window` need none.
+   `proxy-identity` (axum, tower, tracing), `idempotency` (axum, sha2, tower); `clock`, `config`, `fs` and `window` need none.
 2. Pick the module:
    - time: take a `&dyn keel::clock::Clock` (or a generic) and pass `SystemClock` in `main`, `FixedClock` in tests;
    - config: `config::env_or_file(get, "NAME", strict_perms)` returns a `Secret`; `validated_url` for a base URL;
@@ -40,6 +40,8 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
      `same_origin_redirects()`); log errors through `http::strip_url`;
    - write limits: `window::FixedWindows::new(length, clock)` bounds what unauthenticated traffic writes (`hit` for
      "record the first N", `within` for a refusal with the time left); it is not a per-client throttle.
+   - repeated POSTs: layer `idempotency::apply` with `Idempotency::new(MemoryStore)`, insert `Caller` in the auth
+     layer, test routes with `assert_twice_is_once`; prefer a unique constraint where one fits;
    - proxy identity: `proxy_identity::ProxyIdentityLayer` / `StripIdentityHeadersLayer` with `TailscaleServe` strips
      every spoofable identity header and verifies proxy-terminated identity only from a loopback peer on a loopback
      listener.

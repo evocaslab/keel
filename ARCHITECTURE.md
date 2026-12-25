@@ -1,12 +1,12 @@
 # Architecture
 
-Reviewed against the code on 2026-12-24.
+Reviewed against the code on 2026-12-25.
 
 keel is a Rust library (a crate, delivered as a git tag and, once the release workflow's publish job is switched on,
 as `evocaslab-keel` on crates.io) with the basics every evocaslab web
 service needs: a testable clock, config loading, atomic file writes, graceful shutdown, tracing setup, the JSON error
 body, health responses, CSRF and security-header guards for axum, an HTTP client with required timeouts,
-fixed-window counters and sortable ids. It has no
+fixed-window counters, sortable ids and idempotency keys. It has no
 process of its own: a service links it, and the "Words inside the library and in callers" table in the README says what
 keel never knows (domain words).
 
@@ -45,7 +45,7 @@ parts inside it, with the cargo feature each needs (`Cargo.toml`, `[features]`).
 ```mermaid
 flowchart TB
     accTitle: Containers
-    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config, fs and window. Feature-gated modules are ids, shutdown, telemetry, the axum group of error, health and guard, the http client, and proxy_identity.
+    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config, fs and window. Feature-gated modules are ids, shutdown, telemetry, the axum group of error, health and guard, the http client, proxy_identity and idempotency with its in-memory store.
     subgraph proc["Service process"]
         code["Service code [Rust, owns the domain]"]
         subgraph core["keel always on"]
@@ -56,6 +56,7 @@ flowchart TB
         end
         subgraph gated["keel behind features"]
             idsmod["ids [feature ids]"]
+            idem["idempotency [layer and MemoryStore]"]
             shutdown["shutdown [feature shutdown]"]
             telemetry["telemetry [features telemetry, otlp]"]
             axumgrp["error, health, guard [feature axum]"]
@@ -76,14 +77,14 @@ flowchart TB
     classDef store fill:#E0ECE0,stroke:#2E7D32,stroke-width:2px,color:#1B1F24
     classDef trigger fill:#F1E7D9,stroke:#A35F00,stroke-width:2px,color:#1B1F24
     classDef external fill:#E9E9E9,stroke:#6E6E6E,stroke-width:2px,color:#1B1F24,stroke-dasharray:5 3
-    class code,clock,config,fsmod,winmod,idsmod,shutdown,telemetry,axumgrp,httpc,proxyid service
+    class code,clock,config,fsmod,winmod,idsmod,idem,shutdown,telemetry,axumgrp,httpc,proxyid service
     class pm trigger
     class user person
     class up,sink,otel external
     class disk store
 ```
 
-Features and what they pull in: `ids` pulls `uuid`; `shutdown` pulls `tokio`; `telemetry` pulls `tracing`, `tracing-subscriber`,
+Features and what they pull in: `idempotency` implies `axum` and pulls `sha2` and `tower`; `ids` pulls `uuid`; `shutdown` pulls `tokio`; `telemetry` pulls `tracing`, `tracing-subscriber`,
 `getrandom`; `otlp` implies `telemetry` and pulls the `opentelemetry` crates and `reqwest` (rustls, blocking); `axum`
 pulls `axum`, `serde`, `tracing`; `client` pulls `reqwest` (rustls); `proxy-identity` pulls `axum`, `tower`,
 `tracing`; `cloudflare-access` pulls `proxy-identity`, `client`, `jsonwebtoken` (aws-lc-rs backend, already built for
@@ -102,6 +103,8 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
 - `src/fs.rs` (always): `atomic_write` and `Mode` (temp file, sync, rename). Knows `std` only.
 - `src/window.rs` (always): `FixedWindows`, counts per key in fixed time windows, in memory. Takes a `Clock`; does not
   know what a key stands for.
+- `src/idempotency.rs` (`idempotency`): the `apply` middleware, `Caller`, the `Store` trait, `MemoryStore` and
+  `assert_twice_is_once`. Builds on `error::ApiError` and `clock`; knows no route, user or table.
 - `src/ids.rs` (`ids`): `new_id`, `parse_id`, `IdError`. `UUIDv7` only; knows no entity or table.
 - `src/shutdown.rs` (`shutdown`): `signal()` (ctrl-c, SIGTERM) and `drain()`. Knows `tokio`; not the server.
 - `src/telemetry.rs` (`telemetry`): `init`, `filter`, `Style`, request ids, and with `otlp` `init_with_otlp` and
@@ -123,8 +126,20 @@ module doc. The modules form no separate contexts, so there is no context map.
 
 ## State machines
 
-None: no module keeps a lifecycle. `FixedClock` holds one instant behind a `Mutex`, and `FixedWindows` a map of
-counts: values, not state machines.
+One: an idempotency key in a `Store` (`src/idempotency.rs`). Otherwise `FixedClock` holds one instant behind a
+`Mutex`, and `FixedWindows` a map of counts: values, not state machines.
+
+```mermaid
+stateDiagram-v2
+    accTitle: Idempotency key
+    accDescr: A free key is taken by the first request. It runs until it answers, which keeps the key, or fails, which frees it. An answered key is forgotten after its lifetime or when the store is full.
+    [*] --> Running: first request
+    Running --> Stored: answered
+    Running --> NotStored: cookie, stream or too large
+    Running --> [*]: 5xx, 408, 425, 429, panic, dropped
+    Stored --> [*]: lifetime over, store full
+    NotStored --> [*]: lifetime over, store full
+```
 
 ## Invariants
 
