@@ -59,6 +59,11 @@ def test_unclassed_hexagon_box(tmp_path: Path) -> None:
     assert any("box pm has no class" in p for p in _problems(tmp_path, text))
 
 
+def test_unclassed_round_box(tmp_path: Path) -> None:
+    text = _GOOD.replace('a["A"] --> b[("B")]', 'a["A"] --> b[("B")]\n    cron("Nightly run")')
+    assert any("box cron has no class" in p for p in _problems(tmp_path, text))
+
+
 def test_style_line_is_rejected(tmp_path: Path) -> None:
     found = _problems(tmp_path, _GOOD.replace("    class a", "    style a fill:red\n    class a", 1))
     assert any("style" in p for p in found)

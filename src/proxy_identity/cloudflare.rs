@@ -210,6 +210,12 @@ impl CloudflareAccess {
     ///
     /// The fetch or parse failure text; the old cache is kept.
     pub async fn refresh(&self) -> Result<(), String> {
+        let _one_at_a_time = self.refetch.lock().await;
+        self.fetch_keys().await
+    }
+
+    /// [`CloudflareAccess::refresh`] for a caller that holds the refetch lock.
+    async fn fetch_keys(&self) -> Result<(), String> {
         // Stamped before the fetch: a failing or slow certs URL is throttled too.
         self.cache
             .lock()
@@ -243,7 +249,7 @@ impl CloudflareAccess {
         // Another request may have fetched the key while this one waited.
         let mut checked = self.check(token);
         if matches!(checked, Err(Failure::UnknownKey)) && self.may_refetch() {
-            if let Err(reason) = self.refresh().await {
+            if let Err(reason) = self.fetch_keys().await {
                 return Verdict::Denied(format!("unknown signing key; {reason}"));
             }
             checked = self.check(token);

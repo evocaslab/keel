@@ -72,6 +72,8 @@ def test_the_git_dir_of_a_hook_stays_untouched(tmp_path: Path) -> None:
         ("monthly, or after a release", 30),
         ("after landing, and monthly", 30),
         ("each session start", None),
+        ("when the monthly report fails", None),
+        ("each release, and weekly checks", None),
     ],
 )
 def test_interval_days_reads_the_keyword_anywhere(when: str, expected: int | None) -> None:

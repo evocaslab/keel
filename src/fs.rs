@@ -34,7 +34,8 @@ impl Mode {
 ///
 /// The bytes go to a temp file in the same folder (`create_new`, so no clobbering and no symlink following; the
 /// mode is set at creation on unix), are synced when `mode.fsync`, and the file is renamed over `path`; the folder
-/// is then synced. On any error the temp file this call created is removed and `path` is unchanged.
+/// is then synced. On any error the temp file this call created is removed and `path` is unchanged. A process
+/// killed during a write can leave its temp file behind.
 ///
 /// Symlinks: a symlink at `path` is **replaced** by the new file, not followed (the rename swaps the directory
 /// entry), so a planted link cannot redirect the write; keep the target out of untrusted folders anyway.
