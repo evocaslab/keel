@@ -102,7 +102,8 @@ const X_ACCEL_BUFFERING: HeaderName = HeaderName::from_static("x-accel-buffering
 /// Compression and the `no-store` default around every route and fallback of `router`. Call it once, last.
 ///
 /// - Text, JSON, XML, SVG, JavaScript and WebAssembly of [`COMPRESS_FROM`] bytes or more are compressed with what the
-///   client accepts (zstd or gzip); everything else, event streams included, is passed on as it comes.
+///   client accepts (brotli or gzip); everything else, event streams included, is passed on as it comes. A service
+///   that turns on `compression-zstd` in its own `tower-http` dependency of the same version gets zstd too.
 /// - An event stream also gets `X-Accel-Buffering: no`, so nginx does not hold it back.
 /// - An answer with `Set-Cookie` that a shared cache could store becomes `no-store`.
 /// - The strong `ETag` of a compressed answer that may be stored becomes weak, as its bytes are no longer the ones

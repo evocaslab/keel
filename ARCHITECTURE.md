@@ -87,7 +87,7 @@ flowchart TB
 
 Features and what they pull in: `ids` pulls `uuid`; `shutdown` pulls `tokio`; `telemetry` pulls `tracing`, `tracing-subscriber`,
 `getrandom`; `otlp` implies `telemetry` and pulls the `opentelemetry` crates and `reqwest` (rustls, blocking); `axum`
-pulls `axum`, `serde`, `tracing`; `delivery` pulls `axum`, `tower-http` (gzip, zstd), `sha2`, `tracing`; `client` pulls `reqwest` (rustls); `proxy-identity` pulls `axum`, `tower`,
+pulls `axum`, `serde`, `tracing`; `delivery` pulls `axum`, `tower-http` (gzip, brotli), `sha2`, `tracing`; `client` pulls `reqwest` (rustls); `proxy-identity` pulls `axum`, `tower`,
 `tracing`; `cloudflare-access` pulls `proxy-identity`, `client`, `jsonwebtoken` (aws-lc-rs backend, already built for
 rustls), `serde`, `serde_json`; its one outbound call is the team's JWKS URL
 (`https://<team domain>/cdn-cgi/access/certs`), cached, refetched on an unknown `kid`. No feature is on by default.

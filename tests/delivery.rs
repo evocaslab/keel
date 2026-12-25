@@ -114,7 +114,7 @@ async fn a_shared_cache_never_stores_an_answer_that_sets_a_cookie() {
 #[tokio::test]
 async fn big_json_is_compressed_with_what_the_client_accepts() {
     let app = plain(|| (JSON, big()));
-    for coding in ["gzip", "zstd"] {
+    for coding in ["gzip", "br"] {
         let response = read(&app, "/", &[("accept-encoding", coding)]).await;
         assert_eq!(text(&response, header::CONTENT_ENCODING), Some(coding));
         assert_eq!(text(&response, header::VARY), Some("accept-encoding"));
