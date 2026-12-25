@@ -11,7 +11,7 @@ default_stages: [pre-commit]
 
 repos:
 -   repo: https://github.com/astral-sh/uv-pre-commit
-    rev: "0.13.15"
+    rev: "0.13.16"
     hooks:
     -   id: uv-lock
 
@@ -104,6 +104,17 @@ repos:
     -   id: ruff-format
         # Run the formatter.
 
+-   repo: https://github.com/evocaslab/dossier
+    # README links reach every dossier part, and the generated crates.io readme is current (README "Develop").
+    rev: 5e5e867929dd35df14f7c1c9513810d527a18dbe  # frozen: v0.5.0
+    hooks:
+    -   id: dossier
+        alias: dossier-reachable
+        args: [reachable]
+    -   id: dossier
+        alias: dossier-registry
+        args: [registry]
+
 -   repo: local
     # Hooks with local scripts.
     hooks:
@@ -124,14 +135,8 @@ repos:
         additional_dependencies: ["evocaslab-needs==0.1.2"]
         files: ^(needs\.yaml|README\.md)$
         pass_filenames: false
-    -   id: backlog
-        # Backlog files: frontmatter, known status, id = file name, a title.
-        name: backlog
-        entry: uv run --script scripts/docs/backlog.py --check
-        language: system
-        files: ^docs/backlog/
-        pass_filenames: false
     -   id: gate-integrity-tests
+        alias: gate-tests
         # Tests of check_gate_integrity.py (just q-integrity; HQ practices/review-lenses.md, "Gate integrity").
         name: gate integrity tests
         entry: scripts/quality/test_check_gate_integrity.py
@@ -200,7 +205,7 @@ repos:
       name: no backlog item files
       entry: tierline backlog-files
       language: python
-      additional_dependencies: ["evocaslab-tierline==0.5.0"]
+      additional_dependencies: ["evocaslab-tierline==0.6.0"]
       files: ^docs/backlog/B-[^/]*\.md$
 
 -   repo: local
@@ -210,6 +215,6 @@ repos:
         name: dev-flow
         entry: tierline check
         language: python
-        additional_dependencies: ["evocaslab-tierline==0.5.0"]
+        additional_dependencies: ["evocaslab-tierline==0.6.0"]
         pass_filenames: false
         always_run: true
