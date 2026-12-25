@@ -427,6 +427,7 @@ dependencies = [
  "evocaslab-keel",
  "futures-util",
  "getrandom 0.4.4",
+ "http-body",
  "jsonwebtoken",
  "opentelemetry",
  "opentelemetry-otlp",

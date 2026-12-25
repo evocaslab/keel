@@ -7,6 +7,7 @@
 //! | [`telemetry`] | `telemetry` | tracing init, journald style, request ids; OTLP span export with `otlp` |
 //! | [`error`] | `axum` | the `{code, detail, fields}` error body, `Retry-After`, no leaked 500 detail |
 //! | [`health`] | `axum` | liveness and readiness responses |
+//! | `idempotency` | `idempotency` | the `Idempotency-Key` layer: a repeated request creates nothing twice |
 //! | [`guard`] | `axum` | CSRF / Origin check for unsafe methods, security response headers, `Host` allow-list |
 //! | [`delivery`] | `delivery` | compression, `no-store` by default, `304` for marked reads, long-lived hashed files |
 //! | [`config`] | always | `Secret`, `NAME` / `NAME_FILE` loading, deprecated-name fallback, URL validation |
@@ -32,6 +33,8 @@ pub mod guard;
 pub mod health;
 #[cfg(feature = "client")]
 pub mod http;
+#[cfg(feature = "idempotency")]
+pub mod idempotency;
 #[cfg(feature = "ids")]
 pub mod ids;
 #[cfg(feature = "proxy-identity")]
