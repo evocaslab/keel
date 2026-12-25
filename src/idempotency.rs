@@ -28,7 +28,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
-use std::future::Future;
+use std::future::{Future, ready};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::body::{Body, Bytes, HttpBody, to_bytes};
@@ -194,8 +194,13 @@ struct Memory {
 
 struct Entry {
     fingerprint: Fingerprint,
-    /// `None` while the request runs; then the answer, if it was stored.
-    outcome: Option<Option<StoredResponse>>,
+    outcome: Outcome,
+}
+
+enum Outcome {
+    Running,
+    Stored(StoredResponse),
+    NotStored,
 }
 
 impl MemoryStore {
@@ -210,14 +215,45 @@ impl MemoryStore {
         }
     }
 
+    /// [`Store::begin`]: look `key` up and take it when it is free, under one lock.
+    fn take(&self, key: &Key, fingerprint: Fingerprint) -> Result<Begin, StoreError> {
+        let now = self.clock.now();
+        let mut memory = self.lock();
+        while memory.answered.front().is_some_and(|(end, _)| *end <= now) {
+            memory.forget_oldest();
+        }
+        if let Some(entry) = memory.entries.get(key) {
+            return Ok(if entry.fingerprint == fingerprint {
+                match &entry.outcome {
+                    Outcome::Running => Begin::InProgress,
+                    Outcome::NotStored => Begin::NotStored,
+                    Outcome::Stored(answer) => Begin::Replay(answer.clone()),
+                }
+            } else {
+                Begin::Mismatch
+            });
+        }
+        if memory.entries.len() >= self.max_entries && !memory.forget_oldest() {
+            return Err(StoreError("idempotency store is full".to_owned()));
+        }
+        memory.entries.insert(
+            key.clone(),
+            Entry {
+                fingerprint,
+                outcome: Outcome::Running,
+            },
+        );
+        Ok(Begin::Started)
+    }
+
     /// Mark a running `key` as answered; an answered one is left alone.
     fn answer(&self, key: &Key, answer: Option<StoredResponse>) {
         let end = self.clock.now().saturating_add(self.lifetime);
         let mut memory = self.lock();
         if let Some(entry) = memory.entries.get_mut(key)
-            && entry.outcome.is_none()
+            && matches!(entry.outcome, Outcome::Running)
         {
-            entry.outcome = Some(answer);
+            entry.outcome = answer.map_or(Outcome::NotStored, Outcome::Stored);
             memory.answered.push_back((end, key.clone()));
         }
     }
@@ -248,39 +284,21 @@ impl Memory {
 }
 
 impl Store for MemoryStore {
-    async fn begin(&self, key: &Key, fingerprint: Fingerprint) -> Result<Begin, StoreError> {
-        let now = self.clock.now();
-        let mut memory = self.lock();
-        while memory.answered.front().is_some_and(|(end, _)| *end <= now) {
-            memory.forget_oldest();
-        }
-        if let Some(entry) = memory.entries.get(key) {
-            return Ok(if entry.fingerprint == fingerprint {
-                match &entry.outcome {
-                    None => Begin::InProgress,
-                    Some(None) => Begin::NotStored,
-                    Some(Some(answer)) => Begin::Replay(answer.clone()),
-                }
-            } else {
-                Begin::Mismatch
-            });
-        }
-        if memory.entries.len() >= self.max_entries && !memory.forget_oldest() {
-            return Err(StoreError("idempotency store is full".to_owned()));
-        }
-        memory.entries.insert(
-            key.clone(),
-            Entry {
-                fingerprint,
-                outcome: None,
-            },
-        );
-        Ok(Begin::Started)
+    fn begin(
+        &self,
+        key: &Key,
+        fingerprint: Fingerprint,
+    ) -> impl Future<Output = Result<Begin, StoreError>> + Send {
+        ready(self.take(key, fingerprint))
     }
 
-    async fn complete(&self, key: &Key, answer: Option<StoredResponse>) -> Result<(), StoreError> {
+    fn complete(
+        &self,
+        key: &Key,
+        answer: Option<StoredResponse>,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
         self.answer(key, answer);
-        Ok(())
+        ready(Ok(()))
     }
 
     fn seal(&self, key: &Key) {
@@ -292,7 +310,7 @@ impl Store for MemoryStore {
         if memory
             .entries
             .get(key)
-            .is_some_and(|entry| entry.outcome.is_none())
+            .is_some_and(|entry| matches!(entry.outcome, Outcome::Running))
         {
             memory.entries.remove(key);
         }

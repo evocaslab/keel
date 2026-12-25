@@ -43,16 +43,16 @@ async fn create(State(service): State<Service>, body: Bytes) -> Response {
             Response::new(chunks)
         }
         (b"refuse", _) => StatusCode::CONFLICT.into_response(),
-        (b"broken", _) => Response::new(Body::new(Sized(None))),
-        (b"stuck", _) => Response::new(Body::new(Sized(Some(service.entered.clone())))),
+        (b"broken", _) => Response::new(Body::new(Exact(None))),
+        (b"stuck", _) => Response::new(Body::new(Exact(Some(service.entered.clone())))),
         _ => (StatusCode::CREATED, [("x-run", run.to_string())], answer).into_response(),
     }
 }
 
 /// A body of a known length that never arrives: it fails, or with a `Notify` it stays pending.
-struct Sized(Option<Arc<Notify>>);
+struct Exact(Option<Arc<Notify>>);
 
-impl axum::body::HttpBody for Sized {
+impl axum::body::HttpBody for Exact {
     type Data = Bytes;
     type Error = axum::Error;
 
