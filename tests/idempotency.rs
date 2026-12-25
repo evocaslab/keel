@@ -14,8 +14,8 @@ use axum::{Extension, Router};
 use keel::clock::{Clock, FixedClock};
 use keel::delivery;
 use keel::idempotency::{
-    self, Begin, Caller, Claim, DoNotStore, Fingerprint, Idempotency, Key, MemoryStore, Sealed,
-    Store, StoreError, StoredResponse, assert_twice_is_once,
+    self, Begin, Caller, Claim, DoNotStore, Fingerprint, Idempotency, Key, MemoryStore,
+    NothingDone, Sealed, Store, StoreError, StoredResponse, assert_twice_is_once,
 };
 use time::{Duration, OffsetDateTime};
 use tokio::sync::Notify;
@@ -35,6 +35,12 @@ async fn create(State(service): State<Service>, body: Bytes) -> Response {
     match (&body[..], run) {
         (b"fail", 1) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         (b"busy", 1) => StatusCode::TOO_MANY_REQUESTS.into_response(),
+        (b"early", 1) => StatusCode::TOO_EARLY.into_response(),
+        (b"down", 1) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        (b"undone", 1) => {
+            (Extension(NothingDone), StatusCode::INTERNAL_SERVER_ERROR).into_response()
+        }
+        (b"unknown", _) => StatusCode::BAD_GATEWAY.into_response(),
         (b"panic", 1) => panic!("first run panics"),
         (b"wait", 1) => {
             service.entered.notify_one();
@@ -236,8 +242,8 @@ async fn of_two_calls_at_once_exactly_one_runs() {
 }
 
 #[tokio::test]
-async fn a_failed_first_call_frees_the_key() {
-    for body in ["fail", "busy"] {
+async fn an_answer_that_says_nothing_was_done_frees_the_key() {
+    for body in ["busy", "early", "down", "undone"] {
         let service = Service::default();
         let app = standard(&service);
         post_as(&app, "ann", "k1", body).await;
@@ -246,6 +252,22 @@ async fn a_failed_first_call_frees_the_key() {
             StatusCode::CREATED
         );
         assert_eq!(runs(&service), 2, "{body}");
+    }
+}
+
+/// `fail` and `unknown` count their run, as a commit does, and answer 500 and 502 after it.
+#[tokio::test]
+async fn a_commit_and_then_a_server_error_never_runs_twice() {
+    for body in ["fail", "unknown"] {
+        let service = Service::default();
+        let app = standard(&service);
+        let first = send(&app, request("/items", "ann", "k1", body)).await;
+        assert!(first.0.is_server_error(), "{body}");
+        assert_eq!(first.1["idempotency-stored"], "false", "{body}");
+        let second = post_as(&app, "ann", "k1", body).await;
+        assert_eq!(second.0, StatusCode::CONFLICT, "{body}");
+        assert!(second.1.contains("idempotency_outcome_unknown"), "{body}");
+        assert_eq!(runs(&service), 1, "{body}");
     }
 }
 
@@ -302,6 +324,64 @@ async fn idle_waits_for_work_whose_caller_left() {
     assert!(!keel::shutdown::drain(config.idle(), limit).await);
     service.leave.notify_one();
     config.idle().await;
+}
+
+#[tokio::test]
+async fn work_whose_caller_left_counts_against_the_cap() {
+    let service = Service::default();
+    let config = config(clock(), 100).runs_max(1);
+    let app = app(&service, config.clone());
+    leave_during_the_run(&app, &service).await;
+    let refused = post_as(&app, "bob", "b1", "a").await;
+    assert_eq!(refused.0, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(refused.1.contains("idempotency_busy"), "{}", refused.1);
+    assert_eq!(runs(&service), 1);
+    service.leave.notify_one();
+    config.idle().await;
+    assert_eq!(post_as(&app, "bob", "b1", "a").await.1, "made 2");
+}
+
+/// Never answers `begin`.
+struct Hangs;
+
+impl Store for Hangs {
+    fn begin(
+        &self,
+        _: &Key,
+        _: Fingerprint,
+    ) -> impl Future<Output = Result<Begin, StoreError>> + Send {
+        std::future::pending()
+    }
+
+    fn complete(
+        &self,
+        _: &Claim,
+        _: Option<StoredResponse>,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        ready(Ok(()))
+    }
+
+    fn release(&self, _: &Claim) -> impl Future<Output = Result<(), StoreError>> + Send {
+        ready(Ok(()))
+    }
+
+    fn seal(&self, _: &Claim, _: Sealed) {}
+}
+
+#[tokio::test]
+async fn a_store_that_hangs_is_503_and_does_not_block_idle() {
+    let service = Service::default();
+    let limit = std::time::Duration::from_millis(20);
+    let config = Idempotency::new(Arc::new(Hangs)).run_max(limit);
+    let refused = post_as(&app(&service, config.clone()), "ann", "k1", "a").await;
+    assert_eq!(refused.0, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(
+        refused.1.contains("idempotency_unavailable"),
+        "{}",
+        refused.1
+    );
+    config.idle().await;
+    assert_eq!(runs(&service), 0);
 }
 
 #[tokio::test]
@@ -543,8 +623,8 @@ async fn a_store_that_cannot_write_never_makes_a_repeat_run() {
     for (body, status, code) in [
         ("a", StatusCode::CREATED, "idempotency_not_stored"),
         (
-            "fail",
-            StatusCode::INTERNAL_SERVER_ERROR,
+            "busy",
+            StatusCode::TOO_MANY_REQUESTS,
             "idempotency_outcome_unknown",
         ),
     ] {
@@ -676,11 +756,41 @@ async fn a_busy_caller_forgets_only_their_own_keys() {
         assert_eq!(post_as(&app, "bob", key, "a").await.0, StatusCode::CREATED);
     }
     assert_eq!(post_as(&app, "ann", "k1", "a").await.1, "made 1");
-    // The store is full, and a new caller has nothing of their own to forget.
+    assert_eq!(runs(&service), 5);
+}
+
+#[tokio::test]
+async fn a_full_store_makes_room_from_the_caller_who_holds_the_most() {
+    let service = Service::default();
+    let store = MemoryStore::new(Duration::hours(1), 4, clock()).per_caller(3);
+    let app = app(&service, Idempotency::new(Arc::new(store)));
+    assert_eq!(post_as(&app, "ann", "k1", "a").await.1, "made 1");
+    for key in ["b1", "b2", "b3"] {
+        post_as(&app, "bob", key, "a").await;
+    }
+    assert_eq!(post_as(&app, "cid", "c1", "a").await.1, "made 5");
+    assert_eq!(post_as(&app, "ann", "k1", "a").await.1, "made 1");
+    assert_eq!(post_as(&app, "cid", "c1", "a").await.1, "made 5");
+    assert_eq!(post_as(&app, "bob", "b2", "a").await.1, "made 3");
+    // The oldest key of the largest caller lost its protection.
+    assert_eq!(post_as(&app, "bob", "b1", "a").await.1, "made 6");
+}
+
+#[tokio::test]
+async fn an_unknown_outcome_is_never_forgotten_to_make_room() {
+    let service = Service::default();
+    let store = MemoryStore::new(Duration::hours(1), 2, clock()).per_caller(2);
+    let app = app(&service, Idempotency::new(Arc::new(store)));
+    post_as(&app, "ann", "u1", "unknown").await;
+    post_as(&app, "ann", "k1", "a").await;
+    // `k1` makes room, not the older `u1`.
+    assert_eq!(post_as(&app, "bob", "b1", "a").await.1, "made 3");
+    let kept = post_as(&app, "ann", "u1", "unknown").await;
+    assert!(kept.1.contains("idempotency_outcome_unknown"), "{}", kept.1);
+    post_as(&app, "bob", "u2", "unknown").await;
     let refused = post_as(&app, "cid", "c1", "a").await;
     assert_eq!(refused.0, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(post_as(&app, "ann", "k1", "a").await.1, "made 1");
-    assert_eq!(runs(&service), 5);
+    assert_eq!(runs(&service), 4);
 }
 
 #[tokio::test]

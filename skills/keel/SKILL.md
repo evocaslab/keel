@@ -42,8 +42,8 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
      "record the first N", `within` for a refusal with the time left); it is not a per-client throttle.
    - repeated POSTs: layer `idempotency::apply` with `Idempotency::new(MemoryStore)`, insert `Caller` in the auth
      layer (delivery, CSRF, auth, idempotency, handler from the outside in), mark secret answers with
-     `delivery::secret`, `drain(keys.idle(), limit)` at shutdown, answer 5xx only when nothing was committed, test
-     routes with `assert_twice_is_once`; prefer a unique constraint where one fits;
+     `delivery::secret`, `drain(keys.idle(), limit)` at shutdown, answer 503 (or add
+     `Extension(NothingDone)`) only when nothing was committed, any other 5xx keeps the key, test routes with `assert_twice_is_once`; prefer a unique constraint where one fits;
    - proxy identity: `proxy_identity::ProxyIdentityLayer` / `StripIdentityHeadersLayer` with `TailscaleServe` strips
      every spoofable identity header and verifies proxy-terminated identity only from a loopback peer on a loopback
      listener.

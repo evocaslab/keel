@@ -17,7 +17,8 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 - Feature `idempotency`: an `Idempotency-Key` layer for axum (`Idempotency`, `apply`, `Caller`), a `Store` trait with a
   `MemoryStore` bounded in all and per caller, and `assert_twice_is_once` for tests; `docs/idempotency.md` says when to
   use it. The work runs to its end when its caller leaves (`Idempotency::idle` waits for it at shutdown, `run_max`
-  bounds it); work that was stopped is never run again. Each run holds its key by a `Claim`, which a database store can
+  and `runs_max` bound it). Work that was stopped or answered 5xx is never run again, except after 503 or an answer
+  marked `NothingDone`. Each run holds its key by a `Claim`, which a database store can
   commit together with the work. Answers under `delivery::secret` or `do_not_store` are never stored.
   (B-261225-idempotency-keys-for-every-app)
 

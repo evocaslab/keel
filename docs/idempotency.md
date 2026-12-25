@@ -59,15 +59,22 @@ the waiting, not the work; the repeat gets 409 `idempotency_in_progress`, and la
 
 The other way was to let the work stop and keep the key as "outcome unknown". It is as safe, but a lost connection is
 the very case a key is for, and then its repeat would never get an answer. That state is still used where the work did
-stop: a panic, a 408 or 504 from a time limit inside the layer, and `run_max`. The repeat gets 409
+stop or failed: a panic, a 408, a 5xx other than 503, and `run_max`. The repeat gets 409
 `idempotency_outcome_unknown`; the client reads the current state, and uses a new key if the thing is not there.
 
 What follows for the app:
 
 - **Time limits**: a limit outside the layer does not stop the work. `run_max` (5 minutes unless set) does. A limit
-  inside the layer must answer 408 or 504; another 5xx says "nothing was done", and the repeat runs.
-- **Error answers**: a 5xx other than 504, a 425 and a 429 free the key. Answer them only when nothing was committed. When a
-  commit itself fails and it is not known whether it took effect, answer 504.
+  inside the layer must not answer 503: that says "nothing was done", and the repeat runs.
+- **Concurrency limits**: a permit taken outside the layer is given back when the caller leaves, while the work goes on.
+  `runs_max` (256 unless set) counts that work too; one request with a key more is 503 `idempotency_busy`, before the
+  handler starts. Set it to what the database pool can carry.
+- **Error answers**: a 500 keeps the key, because the handler may have committed before it failed. A 503, a 425 and a
+  429 free it: answer them only when nothing was committed. A handler that knows that nothing was (the transaction was
+  rolled back) can free the key after any answer: `(Extension(NothingDone), error).into_response()`. A commit that
+  itself failed is not such a case: it may have taken effect.
+- **A store that hangs**: taking the key may last 10 seconds (or `run_max`, when that is shorter). Then the answer is 503
+  `idempotency_unavailable`, and the handler does not run.
 - **Shutdown**: the server's graceful shutdown waits for connections, not for this work. After it, wait with
   `keel::shutdown::drain(keys.idle(), limit)`, and close the database pool only then. Work still running at the limit
   is lost with the process.
@@ -79,11 +86,14 @@ What follows for the app:
 
 - **A restart or a deploy**: every key is forgotten, and a repeat runs again.
 - **A second instance**: each process has its own keys.
-- **A busy caller, for themselves**: over `per_caller` (a tenth of the store unless set), or in a full store, their own
-  oldest answered key is forgotten early. Keys of others are never touched: a caller with nothing to forget gets 503
-  for a new key until there is room.
+- **A key that was forgotten to make room**: its repeat runs again. A caller over `per_caller` (a tenth of the store
+  unless set) loses their own oldest answered key. In a full store the caller who holds the most keys loses theirs, so
+  callers with few keys keep them. A key that runs or has an unknown outcome is never forgotten early: a caller whose
+  whole share is such keys, or everybody when the whole store is, gets 503 for a new key until a lifetime ends. A
+  dependency that fails for long fills the store this way, so mark failures that did nothing with `NothingDone` or 503.
 - **A repeat after the lifetime**.
-- **A handler that answers 5xx after it committed**: see "Error answers" above. A unique constraint closes it.
+- **A handler that answers 503, 425 or 429 after it committed**: see "Error answers" above. A unique constraint closes
+  it.
 
 Memory use is at most `max_entries` times (`response_max` + `headers_max` + the key, the path of at most 2 KiB and the
 caller id, each kept twice). The defaults are 64 KiB and 8 KiB. The example above comes to about 40 MB of answers and
@@ -111,7 +121,8 @@ A request body over `request_max` is refused with 413 and a path over 2 KiB with
 ## A PostgreSQL store (not built yet)
 
 It needs a migration in each app, so it is not part of this module. [tests/idempotency_store.rs](../tests/idempotency_store.rs)
-is the same store on a small stand-in database, with the tests such a store must pass.
+is the same store on a small stand-in database, with the tests such a store must pass. The SQL below is a sketch that was
+never run: test it against a real PostgreSQL first.
 
 The rule that makes it stronger than memory: **the key is marked as done in the transaction that does the work**. Then
 there is no moment where the thing exists and the key does not. keel's part is only the `Claim` (the key and a token) in
@@ -137,34 +148,62 @@ create table idempotency_key (
     token        bigint      not null,
     fingerprint  bytea       not null,
     leased_until timestamptz not null,
-    done         boolean     not null default false,
+    expires_at   timestamptz not null,
+    state        text        not null default 'running' check (state in ('running', 'done', 'unknown')),
     status       smallint,           -- null: no answer stored
     headers      bytea,
     body         bytea,
-    created_at   timestamptz not null default now(),
     primary key (caller, method, path, key)
 );
+create index on idempotency_key (expires_at);
 
 -- begin, committed at once: a row came back means Started; otherwise read the row to say which other answer it is.
-insert into idempotency_key (caller, method, path, key, token, fingerprint, leased_until)
-values ($1, $2, $3, $4, nextval('idempotency_token'), $5, now() + $6)
+-- $6 is the lease, $7 the lifetime, $8 is true only when every route on this store calls done_in.
+insert into idempotency_key (caller, method, path, key, token, fingerprint, leased_until, expires_at)
+values ($1, $2, $3, $4, nextval('idempotency_token'), $5, now() + $6, now() + $7)
 on conflict (caller, method, path, key) do update
-    set token = excluded.token, leased_until = excluded.leased_until
-    where not idempotency_key.done and idempotency_key.leased_until <= now()
+    set token = excluded.token, leased_until = excluded.leased_until, expires_at = excluded.expires_at
+    where $8 and idempotency_key.state = 'running' and idempotency_key.leased_until <= now()
         and idempotency_key.fingerprint = excluded.fingerprint
 returning token;
 
 -- done_in, in the transaction of the work: exactly one row, or roll back.
-update idempotency_key set done = true where (caller, method, path, key) = ($1, $2, $3, $4) and token = $5;
+update idempotency_key set state = 'done'
+where (caller, method, path, key) = ($1, $2, $3, $4) and token = $5 and state = 'running';
 
 -- complete: one row, or an error.
-update idempotency_key set done = true, status = $6, headers = $7, body = $8
-where (caller, method, path, key) = ($1, $2, $3, $4) and token = $5;
+update idempotency_key set state = 'done', status = $6, headers = $7, body = $8
+where (caller, method, path, key) = ($1, $2, $3, $4) and token = $5 and state <> 'unknown';
 
 -- release.
-delete from idempotency_key where (caller, method, path, key) = ($1, $2, $3, $4) and token = $5 and not done;
+delete from idempotency_key
+where (caller, method, path, key) = ($1, $2, $3, $4) and token = $5 and state = 'running';
+
+-- seal, only when $8 above is false; $6 is 'unknown' or, for NotStored, 'done'.
+update idempotency_key set state = $6
+where (caller, method, path, key) = ($1, $2, $3, $4) and token = $5 and state = 'running';
+
+-- cleanup, by a timer: again until it deletes fewer than 1000 rows.
+delete from idempotency_key where ctid in (
+    select ctid from idempotency_key where expires_at <= now() limit 1000 for update skip locked
+);
 ```
 
-`seal` has nothing to do there: a committed key is done, and the lease ends any other. The lease must be longer than
-`run_max`. Taking a key again after its lease is right only when every route on that store calls `done_in`. For a
-route whose effect is elsewhere (a mail, a payment), such a key must become `Sealed::Unknown` instead.
+How `begin` reads a row it did not get, in this order:
+
+| Row | Answer |
+| --- | --- |
+| no row any more (released or cleaned up in between) | insert again |
+| another fingerprint | `Mismatch` |
+| `done` with a status | `Replay` |
+| `done` without one | `Sealed::NotStored` |
+| `unknown`, or `running` after its lease | `Sealed::Unknown` |
+| `running` | `InProgress` |
+
+- **The unknown state** is for a store with a route whose effect is elsewhere (a mail, a payment): nobody knows whether
+  it happened, so the key is never taken again. `seal` must not block, so it hands its statement to a task; when that
+  is lost, the end of the lease says the same.
+- When every route calls `done_in`, `seal` does nothing: a committed key is done, and any other did nothing, so it is
+  taken again after its lease. Until then a repeat gets 409 `idempotency_in_progress`, also after a 500.
+- **Times**: the lease is longer than `run_max`, and the lifetime longer than the lease, so the cleanup never deletes a
+  key that runs. An expired row still counts until the cleanup deletes it.

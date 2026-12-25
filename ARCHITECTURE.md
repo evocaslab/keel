@@ -105,7 +105,7 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
 - `src/window.rs` (always): `FixedWindows`, counts per key in fixed time windows, in memory. Takes a `Clock`; does not
   know what a key stands for.
 - `src/idempotency.rs` (`idempotency`): the `apply` middleware, `Caller`, `Claim`, the `Store` trait, `MemoryStore`,
-  `DoNotStore` (which `delivery::secret` sets too) and `assert_twice_is_once`. Runs the work in its own `tokio` task.
+  `DoNotStore` (which `delivery::secret` sets too), `NothingDone` and `assert_twice_is_once`. Runs the work in its own `tokio` task.
   Builds on `error::ApiError` and `clock`; knows no route, user, table or transaction type.
 - `src/ids.rs` (`ids`): `new_id`, `parse_id`, `IdError`. `UUIDv7` only; knows no entity or table.
 - `src/shutdown.rs` (`shutdown`): `signal()` (ctrl-c, SIGTERM) and `drain()`. Knows `tokio`; not the server.
@@ -140,15 +140,15 @@ One: an idempotency key in a `Store` (`src/idempotency.rs`). Otherwise `FixedClo
 ```mermaid
 stateDiagram-v2
     accTitle: Idempotency key
-    accDescr: A free key is taken by the first request. It runs until it answers or is stopped, which keeps the key, or says that nothing was done, which frees it. A kept key is forgotten after its lifetime or when its caller needs the room.
+    accDescr: A free key is taken by the first request. It runs until it answers, fails or is stopped, which keeps the key, or says that nothing was done, which frees it. A kept key is forgotten after its lifetime; an answered one also earlier, to make room. A key with an unknown outcome is never forgotten early.
     [*] --> Running: first request
     Running --> Stored: answered
     Running --> NotStored: secret, cookie, stream or too large
-    Running --> Unknown: panic, 408, 504, run_max
-    Running --> [*]: other 5xx, 425, 429
-    Stored --> [*]: lifetime over, caller at limit
-    NotStored --> [*]: lifetime over, caller at limit
-    Unknown --> [*]: lifetime over, caller at limit
+    Running --> Unknown: panic, 408, 5xx but 503, run_max
+    Running --> [*]: 503, 425, 429, NothingDone
+    Stored --> [*]: lifetime over, room needed
+    NotStored --> [*]: lifetime over, room needed
+    Unknown --> [*]: lifetime over
 ```
 
 ## Invariants

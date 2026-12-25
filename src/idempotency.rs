@@ -67,11 +67,12 @@
 //! | with another query or body | 422 `idempotency_key_reused` |
 //! | while the first still runs, also when its caller has left | 409 `idempotency_in_progress` |
 //! | after an answer that was not stored | 409 `idempotency_not_stored` |
-//! | after a panic, a 408, a 504 or [`Idempotency::run_max`] | 409 `idempotency_outcome_unknown` |
-//! | after any other 5xx, 425 or 429 of the handler | runs again |
+//! | after a panic, a 408, any 5xx but 503, or [`Idempotency::run_max`] | 409 `idempotency_outcome_unknown` |
+//! | after a 503, 425 or 429, or an answer that carries [`NothingDone`] | runs again |
 //!
 //! The work runs in a task of its own, so a caller that leaves, or a time limit outside this layer, does not stop it
-//! halfway. A handler that answers 5xx, 425 or 429 says with it that nothing was done.
+//! halfway. A handler that answers 503, 425 or 429 says with it that nothing was done; for any other answer it says so
+//! with [`NothingDone`].
 //!
 //! Never stored, and marked `Idempotency-Stored: false` for the first caller: an answer that sets a cookie, says
 //! `Cache-Control: no-store` (so everything under `delivery::secret`), carries [`DoNotStore`], has no known length,
@@ -119,6 +120,12 @@ pub const DEFAULT_HEADERS_MAX: usize = 8 * 1024;
 
 /// The default of [`Idempotency::run_max`].
 pub const DEFAULT_RUN_MAX: std::time::Duration = std::time::Duration::from_mins(5);
+
+/// The default of [`Idempotency::runs_max`].
+pub const DEFAULT_RUNS_MAX: usize = 256;
+
+/// The longest wait for [`Store::begin`], or [`Idempotency::run_max`] when that is shorter.
+pub const BEGIN_MAX: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Who sends the request: keys of different callers never meet.
 ///
@@ -187,6 +194,14 @@ pub struct Claim {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DoNotStore;
 
+/// Says that the request changed nothing, as an extension of the response: the key becomes free and a repeat runs.
+///
+/// For a handler that knows it, such as one whose transaction was rolled back:
+/// `(Extension(NothingDone), StatusCode::INTERNAL_SERVER_ERROR)`. Without it a 500 keeps the key, because the work may
+/// have been committed before the failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NothingDone;
+
 /// Marks every answer of a route as [`DoNotStore`], from inside or outside this layer; for `axum::middleware::from_fn`.
 ///
 /// The route still runs once per key. A repeat gets 409 `idempotency_not_stored`.
@@ -239,7 +254,7 @@ impl fmt::Debug for StoredResponse {
 pub enum Sealed {
     /// The request was answered, and the answer was not kept.
     NotStored,
-    /// The request stopped before it answered: nobody knows what it did.
+    /// The request stopped before it answered, or failed: nobody knows what it did.
     Unknown,
 }
 
@@ -286,13 +301,16 @@ impl std::error::Error for StoreError {}
 /// matches it rolls back. Then:
 ///
 /// - [`complete`](Store::complete) adds the answer to a key that is already done,
-/// - [`release`](Store::release) leaves a done key alone, so an error after the commit does not run the work twice,
+/// - [`release`](Store::release) and [`seal`](Store::seal) leave a done key alone, so it never becomes free,
 /// - a running key that is not done has done nothing, so it may be taken again when its lease is over, if every route
 ///   on that store works this way.
 ///
 /// `tests/idempotency_store.rs` in keel's repository is such a store, and `docs/idempotency.md` has its SQL.
 pub trait Store: Send + Sync + 'static {
     /// Take `key` when it is free, in one step, so of two calls at once exactly one gets [`Begin::Started`].
+    ///
+    /// The future is dropped after [`BEGIN_MAX`] and the request is refused. A key that was taken all the same is held
+    /// by nobody, so a store that does I/O needs the lease here too.
     fn begin(
         &self,
         key: &Key,
@@ -316,8 +334,10 @@ pub trait Store: Send + Sync + 'static {
 
 /// A [`Store`] in the memory of one process, bounded by a lifetime and an entry count.
 ///
-/// A caller at their own limit, or in a full store, loses their own oldest answered key early. Nobody loses a key to
-/// another caller: when there is nothing of their own to forget, a new key is refused with 503.
+/// Room for a new key is made by forgetting an answered one early, the oldest of the caller at their own limit, or in a
+/// full store of the caller who holds the most. That ends the protection of the forgotten key: its repeat runs again.
+/// A running key and one with an unknown outcome are never forgotten early; when there is nothing else, the new key is
+/// refused with 503.
 pub struct MemoryStore {
     lifetime: Duration,
     max_entries: usize,
@@ -332,8 +352,8 @@ struct Memory {
     entries: HashMap<Key, Entry>,
     /// How many entries each caller has; no entry for zero.
     counts: HashMap<Caller, usize>,
-    /// Answered keys, oldest first, with the time they are forgotten.
-    answered: VecDeque<(OffsetDateTime, Key)>,
+    /// Keys that no longer run, oldest first, with the time they are forgotten.
+    ended: VecDeque<(OffsetDateTime, Key)>,
 }
 
 struct Entry {
@@ -373,8 +393,8 @@ impl MemoryStore {
     fn take(&self, key: &Key, fingerprint: Fingerprint) -> Result<Begin, StoreError> {
         let now = self.clock.now();
         let mut memory = self.lock();
-        while memory.answered.front().is_some_and(|(end, _)| *end <= now) {
-            memory.forget_answered(0);
+        while memory.ended.front().is_some_and(|(end, _)| *end <= now) {
+            memory.forget_ended(0);
         }
         if let Some(entry) = memory.entries.get(key) {
             return Ok(if entry.fingerprint == fingerprint {
@@ -387,18 +407,14 @@ impl MemoryStore {
                 Begin::Mismatch
             });
         }
-        let own = memory.counts.get(&key.caller).copied().unwrap_or(0);
-        if own >= self.per_caller || memory.entries.len() >= self.max_entries {
-            let oldest = memory
-                .answered
-                .iter()
-                .position(|(_, answered)| answered.caller == key.caller);
-            let Some(oldest) = oldest else {
+        let at_limit = memory.count(&key.caller) >= self.per_caller;
+        if at_limit || memory.entries.len() >= self.max_entries {
+            let Some(index) = memory.evictable(at_limit.then_some(&key.caller)) else {
                 return Err(StoreError(
-                    "no room for another key of this caller".to_owned(),
+                    "no room for another key: every one runs or has an unknown outcome".to_owned(),
                 ));
             };
-            memory.forget_answered(oldest);
+            memory.forget_ended(index);
         }
         memory.last_token += 1;
         let token = memory.last_token;
@@ -422,7 +438,7 @@ impl MemoryStore {
             return false;
         };
         entry.outcome = outcome;
-        memory.answered.push_back((end, claim.key.clone()));
+        memory.ended.push_back((end, claim.key.clone()));
         true
     }
 
@@ -450,8 +466,32 @@ impl Memory {
             .filter(|entry| entry.token == claim.token && matches!(entry.outcome, Outcome::Running))
     }
 
-    fn forget_answered(&mut self, index: usize) {
-        if let Some((_, key)) = self.answered.remove(index) {
+    fn count(&self, caller: &Caller) -> usize {
+        self.counts.get(caller).copied().unwrap_or(0)
+    }
+
+    /// The oldest answered key of `only`, or of the caller who holds the most among those that have one.
+    fn evictable(&self, only: Option<&Caller>) -> Option<usize> {
+        let answered = |key: &Key| {
+            self.entries.get(key).is_some_and(|entry| {
+                matches!(
+                    entry.outcome,
+                    Outcome::Stored(_) | Outcome::Sealed(Sealed::NotStored)
+                )
+            })
+        };
+        self.ended
+            .iter()
+            .enumerate()
+            // Of equals `max_by_key` takes the last, so from the back that is the oldest.
+            .rev()
+            .filter(|(_, (_, key))| only.is_none_or(|only| *only == key.caller) && answered(key))
+            .max_by_key(|(_, (_, key))| self.count(&key.caller))
+            .map(|(index, _)| index)
+    }
+
+    fn forget_ended(&mut self, index: usize) {
+        if let Some((_, key)) = self.ended.remove(index) {
             self.forget(&key);
         }
     }
@@ -511,6 +551,7 @@ pub struct Idempotency<S> {
     response_max: usize,
     headers_max: usize,
     run_max: std::time::Duration,
+    runs_max: usize,
 }
 
 impl<S> Clone for Idempotency<S> {
@@ -531,12 +572,14 @@ impl<S> fmt::Debug for Idempotency<S> {
             .field("response_max", &self.response_max)
             .field("headers_max", &self.headers_max)
             .field("run_max", &self.run_max)
+            .field("runs_max", &self.runs_max)
             .finish_non_exhaustive()
     }
 }
 
 impl<S: Store> Idempotency<S> {
-    /// An optional key, [`DEFAULT_BODY_MAX`] for both bodies, [`DEFAULT_HEADERS_MAX`] and [`DEFAULT_RUN_MAX`].
+    /// An optional key, [`DEFAULT_BODY_MAX`] for both bodies, [`DEFAULT_HEADERS_MAX`], [`DEFAULT_RUN_MAX`] and
+    /// [`DEFAULT_RUNS_MAX`].
     #[must_use]
     pub fn new(store: Arc<S>) -> Self {
         Self {
@@ -547,6 +590,7 @@ impl<S: Store> Idempotency<S> {
             response_max: DEFAULT_BODY_MAX,
             headers_max: DEFAULT_HEADERS_MAX,
             run_max: DEFAULT_RUN_MAX,
+            runs_max: DEFAULT_RUNS_MAX,
         }
     }
 
@@ -586,6 +630,15 @@ impl<S: Store> Idempotency<S> {
         self
     }
 
+    /// The most requests with a key at a time, those whose caller has left included; one more is 503
+    /// `idempotency_busy` and does not run. A concurrency limit outside this layer stops counting work when its caller
+    /// leaves, so this one bounds it.
+    #[must_use]
+    pub fn runs_max(mut self, requests: usize) -> Self {
+        self.runs_max = requests;
+        self
+    }
+
     /// Completes when no request with a key runs.
     ///
     /// The server's graceful shutdown waits for connections, not for work whose caller has left. Await this after the
@@ -599,13 +652,20 @@ impl<S: Store> Idempotency<S> {
     }
 }
 
-/// Counts one run for [`Idempotency::idle`].
+/// Counts one run for [`Idempotency::idle`] and [`Idempotency::runs_max`].
 struct Running(Arc<watch::Sender<usize>>);
 
 impl Running {
-    fn enter(count: &Arc<watch::Sender<usize>>) -> Self {
-        count.send_modify(|count| *count += 1);
-        Self(Arc::clone(count))
+    /// `None` when `max` already run.
+    fn enter(count: &Arc<watch::Sender<usize>>, max: usize) -> Option<Self> {
+        let entered = count.send_if_modified(|count| {
+            let free = *count < max;
+            if free {
+                *count += 1;
+            }
+            free
+        });
+        entered.then(|| Self(Arc::clone(count)))
     }
 }
 
@@ -671,21 +731,18 @@ fn key_of(headers: &HeaderMap) -> Result<Option<String>, ()> {
     }
 }
 
-/// Somebody stopped waiting for the work, so nobody knows how far it got.
-fn is_unknown(status: StatusCode) -> bool {
-    matches!(
-        status,
-        StatusCode::REQUEST_TIMEOUT | StatusCode::GATEWAY_TIMEOUT
-    )
+/// The answer says "nothing was done, try again", so the key must become free.
+fn is_undone(response: &Response) -> bool {
+    response.extensions().get::<NothingDone>().is_some()
+        || matches!(
+            response.status(),
+            StatusCode::SERVICE_UNAVAILABLE | StatusCode::TOO_EARLY | StatusCode::TOO_MANY_REQUESTS
+        )
 }
 
-/// A failure that says "nothing was done, try again", so the key must become free.
-fn is_retryable(status: StatusCode) -> bool {
-    status.is_server_error()
-        || matches!(
-            status,
-            StatusCode::TOO_EARLY | StatusCode::TOO_MANY_REQUESTS
-        )
+/// The work failed or was stopped, perhaps after it committed something. Ask [`is_undone`] first.
+fn is_unknown(status: StatusCode) -> bool {
+    status.is_server_error() || status == StatusCode::REQUEST_TIMEOUT
 }
 
 /// May the headers of an answer be kept?
@@ -772,7 +829,13 @@ pub async fn apply<S: Store>(
     let request = Request::from_parts(parts, Body::from(body));
 
     // A task of its own from before the key is taken: a caller that leaves drops this future, not the work.
-    let running = Running::enter(&config.running);
+    let Some(running) = Running::enter(&config.running, config.runs_max) else {
+        return refusal(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "idempotency_busy",
+            "too many requests with an Idempotency-Key run now; try again later",
+        );
+    };
     let work = async move {
         // First in, last out: the key is settled before the run counts as over.
         let _running = running;
@@ -796,7 +859,11 @@ async fn answer<S: Store>(
     mut request: Request,
     next: Next,
 ) -> Response {
-    match config.store.begin(&key, fingerprint).await {
+    let begin = config.store.begin(&key, fingerprint);
+    let begun = tokio::time::timeout(config.run_max.min(BEGIN_MAX), begin)
+        .await
+        .unwrap_or_else(|_| Err(StoreError("no answer in time to begin".to_owned())));
+    match begun {
         Ok(Begin::Started(token)) => {
             let mut held = Held {
                 store: Arc::clone(&config.store),
@@ -847,15 +914,15 @@ async fn run<S: Store>(
 ) -> Response {
     let marked = request.extensions().get::<DoNotStore>().is_some();
     let response = next.run(request).await;
-    if is_unknown(response.status()) {
-        return not_stored(response);
-    }
-    if is_retryable(response.status()) {
+    if is_undone(&response) {
         match held.store.release(&held.claim).await {
             Ok(()) => held.owes = None,
             Err(cause) => tracing::error!(%cause, "idempotency store failed to free a key"),
         }
         return response;
+    }
+    if is_unknown(response.status()) {
+        return not_stored(response);
     }
     // The handler answered: whatever fails now, only the answer is lost.
     held.owes = Some(Sealed::NotStored);
