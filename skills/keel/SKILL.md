@@ -22,8 +22,8 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
    (from 0.6.1), `keel = { version = "X.Y.Z", package = "evocaslab-keel", features = ["axum"] }`, or a git release tag,
    never a branch: `keel = { git = "https://github.com/evocaslab/keel", tag = "vX.Y.Z", package = "evocaslab-keel" }`
    (the package is `evocaslab-keel` after v0.5.1, the import stays `keel`).
-   Features: `shutdown` (tokio), `telemetry` (tracing), `axum` (error, health, guard), `client` (reqwest);
-   `clock`, `config`, `fs` and `window` need none.
+   Features: `shutdown` (tokio), `telemetry` (tracing), `axum` (error, health, guard), `client` (reqwest),
+   `proxy-identity` (axum, tower, tracing); `clock`, `config`, `fs` and `window` need none.
 2. Pick the module:
    - time: take a `&dyn keel::clock::Clock` (or a generic) and pass `SystemClock` in `main`, `FixedClock` in tests;
    - config: `config::env_or_file(get, "NAME", strict_perms)` returns a `Secret`; `validated_url` for a base URL;
@@ -31,12 +31,18 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
    - files: `fs::atomic_write(path, bytes, Mode)` instead of `std::fs::write` for anything a reader may see half written;
    - shutdown: serve with `shutdown::signal()` and bound the wait with `shutdown::drain(work, limit)`;
    - logs: `telemetry::init(default_filter)` once in `main`; `request_id` for a safe id;
+   - traces (feature `otlp`): `telemetry::init_with_otlp(default_filter, service_name)` instead, and keep the guard
+     until `main` ends; off without `OTEL_EXPORTER_OTLP_ENDPOINT`; span fields are exported, log events are not;
    - errors: return `error::ApiError` from handlers (`{code, detail, fields}`); a 500 logs its cause and leaks nothing;
    - health: `health::liveness()` touches no dependency; `health::readiness(&checks)` returns 503 with check names only;
    - guards: layer `guard::allowed_hosts`, `guard::csrf` and `guard::security_headers` with their config structs;
-   - HTTP: `http::client(&ClientConfig::new(connect, total))`; log errors through `http::strip_url`;
+   - HTTP: `http::client(&ClientConfig::new(connect, total))`; read bodies through `http::read_capped` (no redirects unless
+     `same_origin_redirects()`); log errors through `http::strip_url`;
    - write limits: `window::FixedWindows::new(length, clock)` bounds what unauthenticated traffic writes (`hit` for
      "record the first N", `within` for a refusal with the time left); it is not a per-client throttle.
+   - proxy identity: `proxy_identity::ProxyIdentityLayer` / `StripIdentityHeadersLayer` with `TailscaleServe` strips
+     every spoofable identity header and verifies proxy-terminated identity only from a loopback peer on a loopback
+     listener.
 3. Run the service's own gate. To upgrade, change the tag, run `cargo update -p evocaslab-keel` and read `CHANGELOG.md`
    between the two tags, the Migration lines first.
 

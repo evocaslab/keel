@@ -21,7 +21,7 @@ This file holds only what is specific to this repo; it wins where the two differ
 | Writing Rust or repo scripts (Python), tests | [HQ python-style](https://github.com/evocaslab/hq/blob/main/practices/python-style.md), [testing](https://github.com/evocaslab/hq/blob/main/practices/testing.md) |
 | Dependencies, `just` recipes, scripts | [HQ tooling-and-deps](https://github.com/evocaslab/hq/blob/main/practices/tooling-and-deps.md), [just-task-runner](https://github.com/evocaslab/hq/blob/main/practices/just-task-runner.md) |
 | Architecture page, diagrams | `ARCHITECTURE.md`; [HQ architecture-diagrams](https://github.com/evocaslab/hq/blob/main/practices/architecture-diagrams.md) |
-| Backlog, chores, changelog, decisions | [docs/README.md](docs/README.md) (`just docs-backlog`) |
+| Backlog, chores, changelog, decisions | [docs/README.md](docs/README.md) |
 | Delegating to subagents or the local model | [docs/agents/subagents.md](docs/agents/subagents.md) |
 | Long unattended sessions (`/autopilot`) | [HQ autonomous-sessions](https://github.com/evocaslab/hq/blob/main/practices/autonomous-sessions.md) |
 | Running a service: health, logs, incidents, data, releases | "Operations" below |
@@ -32,11 +32,10 @@ This file holds only what is specific to this repo; it wins where the two differ
 1. Never edit on `main`: work in a branch inside a worktree (below). Read-only questions need no branch.
 2. Read the relevant code and tests before editing.
 3. Make the narrowest change, with tests for changed behavior.
-4. Track work in files: every request not finished in the same session, and every follow-up you leave for
-   later, becomes `docs/backlog/B-YYMMDD-<slug>.md` at once; delete the file in the commit that finishes it
-   (no `done` status). `just docs-backlog` before picking work; `just docs-backlog-check` validates.
-   Questions for the maintainer are `maintainer-question` GitHub issues, asked with `just docs-questions-ask`
-   (`scripts/docs/questions.sh`); do not stop for them (take the safe, reversible option meanwhile and say so in
+4. Track work in HQ's backlog ("Tasks live in HQ" below): every request not finished in the same session, and
+   every follow-up you leave for later, is filed there at once.
+   Questions for the maintainer are `maintainer-question` GitHub issues, asked with `just docs-questions-ask`;
+   do not stop for them (take the safe, reversible option meanwhile and say so in
    the question). Rules: [HQ maintainer-questions](https://github.com/evocaslab/hq/blob/main/practices/maintainer-questions.md).
    A step only the maintainer can do (deploy, publish, login) is a `manual-action` issue
    (`just docs-actions-add`, list with `just docs-actions`), never only a line in chat.
@@ -93,7 +92,8 @@ This file holds only what is specific to this repo; it wins where the two differ
 - `just q-fast`: fixers, `cargo fmt` and clippy, ruff checks, `ty` on changed files.
 - `just q-check`: full gate (`scripts/quality/gate.sh full`): fixers, then the cargo hooks of
   `.pre-commit-config.yaml` (`cargo fmt --all --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings`,
-  `cargo doc --no-deps` with `-D warnings`, `cargo test --all-features --locked`, `cargo shear --deny-warnings`, `cargo deny check`), then the script
+  `cargo doc --no-deps` with `-D warnings`, `scripts/quality/check-features.sh` (each feature compiles alone),
+  `cargo test --all-features --locked`, `cargo shear --deny-warnings`, `cargo deny check`), then the script
   checks (ruff, type hatches, basedpyright, pytest); logs in `.quality/logs/`; on a clean tree it records a pass that
   `just q-passed` checks. `just q-test` runs `cargo test` and pytest only.
 - `just q-type-hatches` (a gate stage, `scripts/quality/check_type_hatches.py`): fails on a `cast`,
@@ -107,17 +107,15 @@ This file holds only what is specific to this repo; it wins where the two differ
 - `just git-cleanup`: delete agent branches already merged into `origin/main`.
 - `just setup-all`: set up a machine (just + completion, uv environment + git hooks, repo shortcut), then
   `just setup-check` (read-only report). `just setup-upgrade`: uv, uv tools, hook revisions.
-- `just docs-backlog` (`--status <s>`): open backlog items by status.
 - `just docs-questions` (`--answered`): open maintainer questions (GitHub issues); `just docs-questions-ask`
-  asks one; `scripts/docs/questions.sh wait [minutes]` blocks until one gets an answer (only when nothing else is
-  pickable).
+  asks one.
 - `just docs-chores`: recurring chores with the last run (`Chore: <id>` commit trailer) and whether they are due.
 - markdownlint (a prek hook) needs Node.js on PATH.
 
 Opt in later, once the suite takes minutes or there is browser e2e (not shipped here, the reasoning is in
 [HQ quality-gate](https://github.com/evocaslab/hq/blob/main/practices/quality-gate.md)): a heavy-check lock so
 parallel agent sessions run one full suite per machine (`heavy-lock.sh`, `q-lock`, `GATE_PRIORITY=land` for a
-landing run), and a `docs/FLAKY_TESTS.md` table for tests that pass on retry
+landing run), and a flaky-tests table for tests that pass on retry
 ([HQ testing](https://github.com/evocaslab/hq/blob/main/practices/testing.md#flaky_tests-doc)).
 
 ## Git flow
@@ -148,9 +146,9 @@ git worktree add -b <type>/<short-name> .worktrees/<short-name> origin/main
 | --- | --- | --- | --- |
 | `q-` | `quality` | `quality.just` | lint, types, tests, the gate |
 | `git-` | `git` | `git.just` | branch and worktree housekeeping |
-| `docs-` | `docs` | `docs.just` | backlog listing and check, maintainer questions |
+| `docs-` | `docs` | `docs.just` | maintainer questions and actions, chores |
 | `setup-` | `setup` | `setup.just` | machine setup, check, upgrade, uv pins |
-| `cc-` | `claude` | `claude.just` | Claude Code sessions in tmux, Remote Control autostart |
+| `cc-` | `claude` | `claude.just` | n/a stubs: Claude Code sessions are started from HQ |
 | `release-` | `release` | `release.just` | release checks before tagging |
 
 A new area gets a new module, prefix and group, an `import` in `justfile`, and a row here. Scripts are
@@ -191,7 +189,7 @@ from the text above, this section wins.
 - Releases: only `just release <version>` from a green `main` (tag = `Cargo.toml` version, CHANGELOG section,
   `cargo-semver-checks`). Tags are never moved or deleted; a bad release is superseded by the next patch.
 - Version stamp: none, on purpose. A library is not a running build: consumers pin it by git tag (`v<Cargo.toml version>`,
-  visible in their `Cargo.lock`), and `just repos-versions` compares that tag with the code. Release after each batch of
+  visible in their `Cargo.lock`), and HQ's `repos-versions` report compares that tag with the code. Release after each batch of
   user-visible changes so the tag does not lag `main`.
 - Dependencies: `cargo deny check` is a gate stage (`deny.toml`); keep the dependency list short, a library's
   dependencies become every consumer's.
@@ -200,7 +198,7 @@ from the text above, this section wins.
   gets a characterization test first. A real smell the change does not need becomes a backlog item, not a drive-by edit.
 - TDD ([HQ tdd](https://github.com/evocaslab/hq/blob/main/practices/tdd.md)): an item's Done-when lines are the test
   list; a new pure public function gets a property test in `tests/properties.rs` (no new test dependency without review,
-  see `docs/backlog/B-261110-proptest-for-properties.md`).
+  see backlog item `B-261110-proptest-for-properties`).
 - Boundaries ([HQ service-boundaries](https://github.com/evocaslab/hq/blob/main/practices/service-boundaries.md)): keel
   holds mechanisms, never a domain concept; a word that needs a caller's meaning is a parameter, and the README table
   "Words inside the library and in callers" is updated with any new public term. Do not split the crate.

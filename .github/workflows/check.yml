@@ -7,6 +7,17 @@ on:
   push:
     branches: [main]
   pull_request:
+  # autofix.yml calls the gate on its own commit: a push with GITHUB_TOKEN starts no run.
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to gate (empty means the commit of the event).
+        type: string
+        required: false
+      base:
+        description: A branch to merge into `ref` before the gate, as a pull request run does (empty means none).
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -25,14 +36,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           # The gate-integrity check diffs against origin/main.
           fetch-depth: 0
           persist-credentials: false
+      # A conflict fails the gate. The merge stays on the runner.
+      - name: Merge the base branch
+        if: inputs.base != ''
+        shell: bash
+        env:
+          BASE: ${{ inputs.base }}
+        run: git -c user.name=gate -c user.email=gate@localhost merge --no-edit "origin/$BASE"
       # uv version from `required-version` in pyproject.toml; the Rust toolchain comes from rust-toolchain.toml.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
-      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: cargo-deny,cargo-shear
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

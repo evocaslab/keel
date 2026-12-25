@@ -12,6 +12,7 @@ extra_stages() {
   stage cargo-clippy cargo clippy --all-targets --all-features --locked -- -D warnings
   if [[ "$1" == "full" ]]; then
     stage cargo-doc env RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
+    stage cargo-features scripts/quality/check-features.sh
     stage cargo-test cargo test --all-features --locked
     stage cargo-shear cargo shear --deny-warnings
     stage cargo-deny cargo deny check

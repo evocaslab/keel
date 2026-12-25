@@ -31,7 +31,7 @@ hooks:
   needs-lint: {tier: T0, effect: check}
   needs-render: {tier: T0, effect: check}
   backlog: {tier: T0, effect: check}
-  gate-integrity-tests: {tier: T0, effect: check}
+  gate-tests: {tier: T0, effect: check}
   basedpyright: {tier: T1, effect: check}
   cargo-fmt: {tier: T0, effect: check}
   cargo-clippy: {tier: T0, effect: writes caches}

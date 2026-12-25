@@ -8,7 +8,9 @@ use std::sync::Arc;
 use keel::clock::{Clock, FixedClock};
 use keel::config::{Secret, env_or_file, first_set, validated_url};
 use keel::guard::AllowedHosts;
-use keel::telemetry::{REQUEST_ID_MAX, request_id};
+use keel::ids::{Uuid, parse_id};
+use keel::proxy_identity::{IdentityKind, VerifiedProxyIdentity};
+use keel::telemetry::{REQUEST_ID_MAX, request_id, request_id_from};
 use keel::window::FixedWindows;
 use proptest::prelude::*;
 use time::{Duration, OffsetDateTime};
@@ -74,6 +76,23 @@ proptest! {
     }
 
     #[test]
+    fn every_version_7_uuid_reads_back_from_its_text(bits in any::<u128>()) {
+        // Set the version nibble to 7 and the variant bits to `10`; the other 122 bits are free.
+        let v7 = (bits & !(0xF_u128 << 76) & !(0b11_u128 << 62)) | (0x7_u128 << 76) | (0b10_u128 << 62);
+        let id = Uuid::from_u128(v7);
+        prop_assert_eq!(parse_id(&id.to_string()), Ok(id));
+    }
+
+    #[test]
+    fn parse_id_never_panics_and_accepts_only_its_own_spelling(
+        text in proptest::string::string_regex("[0-9a-fA-F{}g:é -]{34,38}").expect("valid regex"),
+    ) {
+        if let Ok(id) = parse_id(&text) {
+            prop_assert_eq!(id.to_string(), text.to_ascii_lowercase());
+        }
+    }
+
+    #[test]
     fn validated_url_never_panics_and_an_accepted_url_is_clean_and_stable(
         scheme in proptest::sample::select(vec!["https://", "http://", "HTTP://", "ftp://", ""]),
         rest in nasty(24),
@@ -115,6 +134,19 @@ proptest! {
             "{id:?}"
         );
         prop_assert_eq!(request_id(Some(&good)), good);
+    }
+
+    #[test]
+    fn request_id_from_never_panics_and_returns_a_safe_id(
+        client_id in proptest::option::of(nasty(REQUEST_ID_MAX + 8)),
+        traceparent in proptest::option::of(nasty(64)),
+    ) {
+        let id = request_id_from(client_id.as_deref(), traceparent.as_deref());
+        prop_assert!((1..=REQUEST_ID_MAX).contains(&id.len()), "{id:?}");
+        prop_assert!(
+            id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')),
+            "{id:?}"
+        );
     }
 
     #[test]
@@ -205,4 +237,28 @@ fn request_id_without_a_client_value_is_unique() {
         request_id(None),
         "128 random bits collide"
     );
+}
+
+proptest! {
+    #[test]
+    fn verified_proxy_identity_matches_never_strips_plus_tags_or_dots(
+        local in "[a-z0-9]{1,8}",
+        tag in "[a-z0-9]{1,6}",
+        domain in "[a-z0-9]{1,8}\\.[a-z]{2,4}",
+    ) {
+        let base = format!("{local}@{domain}");
+        let with_tag = format!("{local}+{tag}@{domain}");
+        let with_dot = format!("{local}.{tag}@{domain}");
+        let id = VerifiedProxyIdentity {
+            provider: "tailscale-serve".to_owned(),
+            kind: IdentityKind::User,
+            subject: base.clone(),
+            email: Some(base.clone()),
+            name: None,
+        };
+        prop_assert!(id.matches(&base));
+        prop_assert!(id.matches(&base.to_ascii_uppercase()));
+        prop_assert!(!id.matches(&with_tag));
+        prop_assert!(!id.matches(&with_dot));
+    }
 }
