@@ -6,6 +6,8 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-25
+
 ### Added
 
 - `delivery` (feature `delivery`): `delivery::apply` puts compression (gzip, brotli) and a `Cache-Control: no-store`
@@ -212,7 +214,8 @@ the first app add the security headers.
 
 <!-- Versions before 0.5.1 have no tag in this repository, so they have no link. -->
 
-[Unreleased]: https://github.com/evocaslab/keel/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/evocaslab/keel/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/evocaslab/keel/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/evocaslab/keel/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/evocaslab/keel/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/evocaslab/keel/compare/v0.6.0...v0.6.1
