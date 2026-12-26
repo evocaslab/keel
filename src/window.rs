@@ -88,7 +88,11 @@ impl<K: Eq + Hash> FixedWindows<K> {
     pub fn within(&self, key: K, limit: usize) -> Result<(), Duration> {
         self.with_window(key, |window, now| {
             if window.count >= limit {
-                return Err(self.length.saturating_sub(now - window.start));
+                // never below zero, also with a negative `length`
+                return Err(self
+                    .length
+                    .saturating_sub(now - window.start)
+                    .max(Duration::ZERO));
             }
             window.count = window.count.saturating_add(1);
             Ok(())
@@ -124,6 +128,13 @@ impl<K: Eq + Hash> FixedWindows<K> {
 mod tests {
     use super::*;
     use crate::clock::FixedClock;
+
+    #[test]
+    fn the_wait_of_a_refusal_is_never_negative() {
+        let clock = FixedClock::new(OffsetDateTime::UNIX_EPOCH);
+        let windows = FixedWindows::new(Duration::seconds(-5), Arc::new(clock));
+        assert_eq!(windows.within("a", 0), Err(Duration::ZERO));
+    }
 
     #[test]
     fn keys_of_ended_windows_are_dropped() {

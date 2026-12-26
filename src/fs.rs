@@ -74,6 +74,9 @@ pub fn atomic_write(path: &Path, bytes: &[u8], mode: Mode) -> io::Result<()> {
 /// How many taken temp names are skipped before the write fails.
 const TEMP_ATTEMPTS: u32 = 1024;
 
+/// How many bytes of the target name a temp name repeats, leaving room for the process id, counter and suffix.
+const TEMP_STEM_BYTES: usize = 200;
+
 /// A new temp file next to the target. A taken name (left by a killed process with the same id, or in use by one in
 /// another container) is skipped and never removed.
 fn create_temp(parent: &Path, name: &str, mode: Mode) -> io::Result<(PathBuf, File)> {
@@ -86,10 +89,16 @@ fn create_temp(parent: &Path, name: &str, mode: Mode) -> io::Result<(PathBuf, Fi
     }
     #[cfg(not(unix))]
     let _ = mode;
+    // A file name is at most 255 bytes on the common file systems, so a long target name is cut in the temp name.
+    let mut end = name.len().min(TEMP_STEM_BYTES);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    let stem = &name[..end];
     let mut attempt = 1;
     loop {
         let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let temp = parent.join(format!(".{name}.{}.{unique}.tmp", std::process::id()));
+        let temp = parent.join(format!(".{stem}.{}.{unique}.tmp", std::process::id()));
         match options.open(&temp) {
             Ok(file) => return Ok((temp, file)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists && attempt < TEMP_ATTEMPTS => {
