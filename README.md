@@ -7,21 +7,11 @@
 
 The small mechanisms every Rust web service needs to run well: an injectable clock, graceful shutdown, secrets in
 config, atomic file writes, tracing setup, JSON errors, health routes, CSRF and security-header guards, an HTTP
-client with required timeouts, and fixed-window counters. No framework, storage or schema of its own. Part of
-[evocaslab](https://github.com/evocaslab).
+client with required timeouts, and fixed-window counters. You turn on the parts you need as features and plug them into
+your own [axum](https://github.com/tokio-rs/axum) app. No framework, storage or schema of its own:
+[why, and when not to use it](WHY.md). Part of [evocaslab](https://github.com/evocaslab).
 
 Status: beta. Releases are tagged, and while the version is `0.x` a minor release may break the API.
-
-## In plain words
-
-Every web service needs the same basic plumbing—like reading passwords safely from config, answering "are you alive?"
-health checks, shutting down cleanly, and returning clear error messages—but copying that setup between projects is
-slow and error-prone. `keel` gives Rust teams those shared backend building blocks in one tested library, including
-helpers for configuration, health routes, error responses, Axum web guards, and HTTP clients. Instead of a full
-framework, you turn on only the pieces your service needs and plug them into your own app. For example, if a check
-fails, `keel`'s readiness route reports which dependency is down without leaking internal error text, and its `Secret`
-wrapper hides sensitive values if they are ever printed to logs. It is built for Rust developers and teams running
-backend web services who want the same safe foundation from day one.
 
 ## Install
 
@@ -45,6 +35,32 @@ From v0.6.0 the package is named `evocaslab-keel` (the import stays `keel`), so 
 Features: `ids` (uuid), `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing), `cloudflare-access` (proxy-identity, client, jsonwebtoken), `delivery` (axum, sha2, tower-http, tracing), `idempotency` (axum, sha2, tower), `idempotency-postgres` (idempotency, sqlx). `config`, `fs` and `window` need none.
 
 ## Use
+
+A service with health routes, security headers, CSRF protection and a clean stop on ctrl-c or SIGTERM. The whole program
+is [examples/service.rs](examples/service.rs); besides keel it needs `axum` and `tokio`.
+
+```rust,ignore
+keel::telemetry::init("info")?;
+
+let app = Router::new()
+    .route("/live", get(|| async { liveness() }))
+    // Ask your own database here; a failed check answers 503 with its name.
+    .route("/ready", get(|| async { readiness(&[Check::new("database", true)]) }))
+    .layer(from_fn_with_state(SecurityHeaders::new(), guard::security_headers))
+    .layer(from_fn_with_state(CsrfGuard::new(), guard::csrf));
+
+let listener = tokio::net::TcpListener::bind("127.0.0.1:8080").await?;
+axum::serve(listener, app).with_graceful_shutdown(keel::shutdown::signal()).await?;
+```
+
+In logic that depends on time, take a `Clock`, so that a test can set it:
+
+```rust
+use keel::clock::{Clock, FixedClock};
+let clock = FixedClock::new(time::OffsetDateTime::UNIX_EPOCH);
+clock.advance(time::Duration::seconds(30));
+assert_eq!(clock.unix_seconds(), 30);
+```
 
 Each web API behaviour the library promises is asserted by a test in `tests/practices.rs`.
 
@@ -122,19 +138,9 @@ span fields are sent, including the arguments `#[tracing::instrument]` records, 
 A bad endpoint or header is one warning and no export; a collector that is down or refuses is logged by the
 `opentelemetry_sdk` target and never fails the service.
 
-```rust,ignore
-// guards: Router::new().layer(from_fn_with_state(SecurityHeaders::new(), guard::security_headers))
-//     .layer(from_fn_with_state(CsrfGuard::new().require_header("x-requested-with", "app"), guard::csrf));
-```
+### More
 
-```rust
-use keel::clock::{Clock, FixedClock};
-let clock = FixedClock::new(time::OffsetDateTime::UNIX_EPOCH);
-clock.advance(time::Duration::seconds(30));
-assert_eq!(clock.unix_seconds(), 30);
-```
-
-More in `cargo doc --open`. Who uses which module, and why: [docs/use-cases.md](docs/use-cases.md); each goal with
+API: [docs.rs](https://docs.rs/evocaslab-keel) or `cargo doc --open`. Who uses which module, and why: [docs/use-cases.md](docs/use-cases.md); each goal with
 its test: [docs/user-stories.md](docs/user-stories.md); decisions: [docs/decisions/](docs/decisions/README.md).
 
 ## Docs map
@@ -194,7 +200,7 @@ A fix needed in the library is a branch here and a new patch release, never a `[
 just setup-all   # tools, hooks (needs rustup; cargo-deny, cargo-semver-checks via `cargo install --locked`)
 just q-fast      # edit loop
 just q-check     # full gate: fmt, clippy -D warnings, doc, tests, cargo-deny, script checks
-just release 0.3.0        # clean main, green gate (local record or CI on this commit): tag v0.3.0 (`push` pushes)
+just release X.Y.Z        # clean main, green gate (local record or CI on this commit): tag vX.Y.Z (`push` pushes)
 ```
 
 crates.io shows `README.registry.md`, a generated copy of this file with absolute links to the tag of the current
