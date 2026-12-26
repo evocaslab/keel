@@ -8,6 +8,9 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ### Fixed
 
+- OTLP headers: an empty entry in the list (such as a trailing comma) no longer turns the trace export off.
+- `fs::atomic_write` writes a file whose name is close to the 255-byte limit.
+- `FixedWindows::within` never returns a negative wait.
 - `guard::csrf` accepts a same-origin request that carries no `Host` header (HTTP/2 `:authority`).
 - `fs::atomic_write` skips a temp name that is taken instead of failing, and never removes a temp file it did not create.
 - `CloudflareAccess::authenticate_async`: requests that arrive during a key-rotation refetch wait for it instead of

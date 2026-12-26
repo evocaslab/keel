@@ -162,7 +162,8 @@ mod otlp {
     /// `name=value,name=value`, values percent-decoded, as the OTLP exporter reads them.
     fn parse_headers(list: &str) -> Result<HashMap<String, String>, &'static str> {
         const BAD: &str = "a header in OTEL_EXPORTER_OTLP_HEADERS (or _TRACES_HEADERS) is not a valid name=value pair";
-        list.split_terminator(',')
+        list.split(',')
+            .filter(|pair| !pair.trim().is_empty())
             .map(|pair| {
                 let (name, value) = pair.split_once('=').ok_or(BAD)?;
                 let (name, value) = (name.trim(), value.trim());
@@ -252,6 +253,16 @@ mod otlp {
                 ("OTEL_EXPORTER_OTLP_HEADERS", ""),
             ]);
             assert!(headers.is_empty());
+        }
+
+        #[test]
+        fn empty_pairs_in_the_header_list_are_skipped() {
+            let (_, headers) = parsed(&[
+                ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://o2"),
+                ("OTEL_EXPORTER_OTLP_HEADERS", " , a=b,, "),
+            ]);
+            assert_eq!(headers.len(), 1);
+            assert_eq!(headers["a"], "b");
         }
 
         #[test]
