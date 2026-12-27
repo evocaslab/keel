@@ -32,7 +32,7 @@ keel = { git = "https://github.com/evocaslab/keel", tag = "v0.9.0", package = "e
 From v0.6.0 the package is named `evocaslab-keel` (the import stays `keel`), so the line carries
 `package = "evocaslab-keel"`; up to v0.5.1 it is named `keel`.
 
-Features: `ids` (uuid), `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing), `cloudflare-access` (proxy-identity, client, jsonwebtoken), `delivery` (axum, sha2, tower-http, tracing), `idempotency` (axum, sha2, tower), `idempotency-postgres` (idempotency, sqlx). `config`, `fs` and `window` need none.
+Features: `ids` (uuid), `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing), `cloudflare-access` (proxy-identity, client, jsonwebtoken), `delivery` (axum, sha2, tower-http, tracing), `idempotency` (axum, sha2, tower), `idempotency-postgres` (idempotency, sqlx), `demo-data` (sha2, sqlx). `config`, `fs` and `window` need none.
 
 ## Use
 
@@ -72,6 +72,7 @@ Each web API behaviour the library promises is asserted by a test in `tests/prac
 | `telemetry` | `telemetry` | `init(default_filter)` (`RUST_LOG`, journald style without timestamps), `request_id` (safe client id or random), `request_id_from(x_request_id, traceparent)` (valid `X-Request-Id`, else W3C `traceparent` trace-id, else random); feature `otlp`: `init_with_otlp` (span export, below) |
 | `error` | `axum` | `ApiError` answers `{code, detail, fields?, request_id?}`, `with_request_id`, `Retry-After` on 429, a 500 logs its cause and leaks nothing |
 | `delivery` | `delivery` | `apply(router)`: gzip and brotli, and `no-store` unless a route opts in: `revalidate` (`ETag`, `304`), `immutable` (hashed build files), `shell` (`index.html`), `secret` (never stored, never compressed); event streams stay untouched |
+| `demo_data` | `demo-data` | `Registry` of named fixtures, `stable_id` and transactional PostgreSQL `remove` with per-table counts. Use nullable `origin text` (NULL for real rows, set name for demo rows). Pass every affected table, children first. |
 | `idempotency` | `idempotency` | `Idempotency` + `apply`: an `Idempotency-Key` layer, so a repeated unsafe request gets the first answer (422 on another body, 409 while the first runs); the app inserts `Caller`; `Store` trait, bounded `MemoryStore`, `PostgresStore` (feature `idempotency-postgres`), `assert_twice_is_once` for tests; [docs/idempotency.md](docs/idempotency.md) |
 | `health` | `axum` | `liveness()` (no dependency touched), `readiness(&checks)` (503 and the check names, never the failure text) |
 | `config` | always | `Secret<T>` (Debug/Display print `Secret(..)`), `env_or_file(get, name, strict_perms)` (`NAME` or `NAME_FILE`, never both, trimmed), `first_set(get, names)` (deprecated-name fallback, returns the name used), `validated_url` (absolute http(s), no credentials/query/fragment); loaders take a lookup closure, no process env |
@@ -178,6 +179,7 @@ not a domain: it knows no business concept, and the same word can mean more in a
 | host (`AllowedHosts`) | a `Host` header value compared as text | which public names the deployment answers to |
 | request id | 1 to 64 characters of `A-Z a-z 0-9 . _ -`, safe to log | the id a caller threads through its own logs and calls |
 | key (`FixedWindows`) | any hashable value that is counted apart from others | what is being bounded: one kind of event, one record, everything at once |
+| `Origin`, set, key (`demo_data`) | real or named demo data, a group of fixtures and a stable row key within it | set names, fixtures, table order and insert statements |
 | `Caller`, key (`idempotency`) | an opaque text that separates keys; the `Idempotency-Key` header value | who counts as one caller: a user, a tenant and a user, an API client |
 | window, limit | a stretch of time from a key's first call, and a count in it | how long and how many, chosen per use |
 | `VerifiedProxyIdentity` | a proxy-verified principal (`provider`, `kind`, `subject`, `email`, `name`) | which local account or role it maps to |
@@ -234,7 +236,7 @@ Generated from `needs.yaml` (`needs render`).
 | `just` (tool) | develop, test, ci, release | required | every command is a recipe |
 | `prek` (tool) | develop, ci | required | runs the gate hooks (.pre-commit-config.yaml) |
 | `cargo` (tool) | develop, test, ci, release | required | builds, lints and tests the crate |
-| `docker` (tool) | develop, test, ci, release | required | the tests of PostgresStore start a throwaway PostgreSQL (scripts/quality/with-postgres.sh) |
+| `docker` (tool) | develop, test, ci, release | required | the demo-data and PostgresStore tests start a throwaway PostgreSQL (scripts/quality/with-postgres.sh) |
 | `cargo-deny` (tool) | develop, ci | required | the gate checks advisories, licenses and sources (cargo deny check) |
 | `cargo-shear` (tool) | develop, ci | required | the gate fails on an unused dependency (cargo shear) |
 | `cargo-semver-checks` (tool) | develop, release | optional | catches an accidental API break against the last tag |

@@ -6,6 +6,11 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+### Added
+
+- The `demo-data` feature provides named fixtures, stable ids and PostgreSQL removal that rolls back
+  when real or other-set counts change in any supplied table.
+
 ### Fixed
 
 - OTLP headers: an empty entry in the list (such as a trailing comma) no longer turns the trace export off.

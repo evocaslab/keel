@@ -21,6 +21,8 @@ name = "keel"
 # Document every cargo feature here, one comment line each, and what it pulls in.
 [features]
 default = []
+# `demo-data`: stable set ids and checked PostgreSQL removal; pulls in `sha2` and `sqlx`.
+demo-data = ["dep:sha2", "dep:sqlx"]
 # `ids`: sortable UUIDv7 ids, one generator and one parser; pulls in `uuid`.
 ids = ["dep:uuid"]
 # `shutdown`: the ctrl-c / SIGTERM future and the drain helper; pulls in `tokio`.
@@ -75,7 +77,7 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 uuid = { version = "1.29", default-features = false, features = ["std", "v7"], optional = true }
 
 [dev-dependencies]
-keel = { path = ".", package = "evocaslab-keel", features = ["ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access", "delivery", "idempotency", "idempotency-postgres"] }
+keel = { path = ".", package = "evocaslab-keel", features = ["demo-data", "ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access", "delivery", "idempotency", "idempotency-postgres"] }
 axum = { version = "0.8.9", default-features = false, features = ["json", "tokio", "http1"] }
 tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }

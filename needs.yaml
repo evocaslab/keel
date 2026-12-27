@@ -18,7 +18,7 @@ needs:
   - {kind: tool, name: cargo, pinned_by: rust-toolchain.toml, contexts: [develop, test, ci, release], level: required,
      why: "builds, lints and tests the crate", check: command, fix: "install rustup (https://rustup.rs)"}
   - {kind: tool, name: docker, contexts: [develop, test, ci, release], level: required,
-     why: "the tests of PostgresStore start a throwaway PostgreSQL (scripts/quality/with-postgres.sh)",
+     why: "the demo-data and PostgresStore tests start a throwaway PostgreSQL (scripts/quality/with-postgres.sh)",
      check: command, fix: "install Docker, or set KEEL_TEST_DATABASE_URL to a disposable PostgreSQL"}
   - {kind: tool, name: cargo-deny, contexts: [develop, ci], level: required,
      why: "the gate checks advisories, licenses and sources (cargo deny check)", check: command,

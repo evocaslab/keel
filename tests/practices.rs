@@ -11,6 +11,14 @@ use keel::health::{Check, liveness, readiness};
 use keel::telemetry::{self, REQUEST_ID_MAX, Style};
 use time::{Duration as Span, OffsetDateTime};
 
+#[test]
+fn demo_ids_survive_upgrades() {
+    assert_eq!(
+        keel::demo_data::stable_id("tour", "first"),
+        "5fda4f52cd1f02f0ea0a94048a019cf2a5edef49bc91f09733fd4457b72f8835"
+    );
+}
+
 async fn json(
     response: axum::response::Response,
 ) -> (StatusCode, axum::http::HeaderMap, serde_json::Value) {

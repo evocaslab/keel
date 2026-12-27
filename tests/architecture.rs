@@ -83,6 +83,7 @@ fn features_gate_the_optional_modules() {
         ("axum", "health"),
         ("client", "http"),
         ("delivery", "delivery"),
+        ("demo-data", "demo_data"),
         ("idempotency", "idempotency"),
         ("ids", "ids"),
         ("proxy-identity", "proxy_identity"),
