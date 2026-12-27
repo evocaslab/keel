@@ -44,6 +44,10 @@ updates:
     ignore:
       - dependency-name: https://github.com/shellcheck-py/shellcheck-py
         versions: ["<= 0.11.0.1"]
+      # dossier's `archive/superseded/...` tags end in other projects' versions, which Dependabot reads as dossier
+      # releases (10.4.0, 6.0.12.x; PR #70). dossier is 0.x: drop this line when it reaches 1.0.
+      - dependency-name: https://github.com/evocaslab/dossier
+        versions: [">= 1"]
     groups:
       minor-and-patch:
         applies-to: version-updates
