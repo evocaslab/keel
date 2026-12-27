@@ -52,6 +52,8 @@ check tokio src/shutdown.rs "${cloudflare}" "${idempotency[@]}"
 check tracing src/error.rs src/guard.rs src/health.rs src/telemetry.rs "${proxy}" "${delivery}" "${idempotency[@]}"
 check tracing_subscriber src/telemetry.rs
 check getrandom src/telemetry.rs
+check sqlx src/idempotency/postgres.rs src/demo_data.rs
+check sha2 "${delivery}" "${idempotency[@]}" src/demo_data.rs
 
 if [[ "${problems}" -gt 0 ]]; then
     echo "${problems} boundary problem(s)" >&2

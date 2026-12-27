@@ -3,6 +3,7 @@
 //! | Module | Feature | What |
 //! | --- | --- | --- |
 //! | [`clock`] | always | `Clock` trait, `SystemClock`, settable `FixedClock` |
+//! | `demo_data` | `demo-data` | named sets, stable ids and checked removal in PostgreSQL |
 //! | [`shutdown`] | `shutdown` | a future for ctrl-c and SIGTERM, a bounded drain |
 //! | [`telemetry`] | `telemetry` | tracing init, journald style, request ids; OTLP span export with `otlp` |
 //! | [`error`] | `axum` | the `{code, detail, fields}` error body, `Retry-After`, no leaked 500 detail |
@@ -24,6 +25,8 @@ pub mod clock;
 pub mod config;
 #[cfg(feature = "delivery")]
 pub mod delivery;
+#[cfg(feature = "demo-data")]
+pub mod demo_data;
 #[cfg(feature = "axum")]
 pub mod error;
 pub mod fs;

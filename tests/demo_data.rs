@@ -1,0 +1,88 @@
+//! Session-local tables on the throwaway server provided by `just q-test`.
+
+use keel::demo_data::{Origin, Registry, RemoveError, stable_id};
+use sqlx::{Connection, PgConnection};
+
+const TABLES: &[&str] = &["children", "parents"];
+
+async fn database() -> PgConnection {
+    let url = std::env::var("KEEL_TEST_DATABASE_URL").expect("run just q-test");
+    let mut db = PgConnection::connect(&url).await.expect("connect");
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE parents (id text PRIMARY KEY, origin text);
+         CREATE TEMP TABLE children (
+             id text PRIMARY KEY, origin text, parent text REFERENCES parents ON DELETE CASCADE
+         );
+         INSERT INTO parents VALUES ('existing', NULL), ('second', 'other');",
+    )
+    .execute(&mut db)
+    .await
+    .expect("fixtures");
+    db
+}
+
+async fn seed(db: &mut PgConnection) {
+    let sets = Registry::new([("tour", "first"), ("other", "second")]).expect("unique sets");
+    let (origin, key) = sets.get("tour").expect("known set");
+    let name = origin.as_sql().expect("demo");
+    let id = stable_id(name, key);
+    sqlx::query("INSERT INTO parents VALUES ($1, $2) ON CONFLICT DO NOTHING")
+        .bind(&id)
+        .bind(name)
+        .execute(&mut *db)
+        .await
+        .expect("parent");
+    sqlx::query("INSERT INTO children VALUES ($1, $2, $1) ON CONFLICT DO NOTHING")
+        .bind(id)
+        .bind(name)
+        .execute(db)
+        .await
+        .expect("child");
+}
+
+#[tokio::test]
+async fn repeated_seed_and_removal_leave_other_rows_alone() {
+    let mut db = database().await;
+    seed(&mut db).await;
+    seed(&mut db).await;
+    let report = keel::demo_data::remove(&mut db, "tour", TABLES)
+        .await
+        .expect("remove");
+    assert_eq!(report.len(), 2);
+    for row in &report {
+        assert_eq!(row.before.demo, 1);
+        assert_eq!(row.after.demo, 0);
+        assert_eq!(row.before.real, row.after.real);
+    }
+    assert_eq!(report[1].before.real, 1);
+    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM parents ORDER BY id")
+        .fetch_all(&mut db)
+        .await
+        .expect("survivors");
+    assert_eq!(ids, ["existing", "second"]);
+}
+
+#[tokio::test]
+async fn cascade_into_real_rows_rolls_back_even_the_first_delete() {
+    let mut db = database().await;
+    seed(&mut db).await;
+    sqlx::query("INSERT INTO children VALUES ('real', $1, $2)")
+        .bind(Origin::Real.as_sql())
+        .bind(stable_id("tour", "first"))
+        .execute(&mut db)
+        .await
+        .expect("real child");
+    let error = keel::demo_data::remove(&mut db, "tour", TABLES)
+        .await
+        .expect_err("cascade");
+    let RemoveError::UnsafeCounts(row) = error else {
+        panic!("unexpected error: {error}");
+    };
+    assert_eq!(row.table, "children");
+    assert_eq!((row.before.real, row.after.real), (1, 0));
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM children")
+        .fetch_one(&mut db)
+        .await
+        .expect("rolled back");
+    assert_eq!(count, 2);
+}
