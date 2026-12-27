@@ -9,6 +9,7 @@ pytest_args=()
 extra_stages() {
   stage fix-cargo-fmt cargo fmt --all
   stage cargo-fmt cargo fmt --all --check
+  stage boundaries scripts/docs/boundaries.sh
   stage cargo-clippy cargo clippy --all-targets --all-features --locked -- -D warnings
   if [[ "$1" == "full" ]]; then
     stage cargo-doc env RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
