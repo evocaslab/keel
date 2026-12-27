@@ -6,6 +6,8 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-28
+
 ### Added
 
 - The `demo-data` feature provides named fixtures, stable ids and PostgreSQL removal that rolls back
@@ -230,7 +232,8 @@ the first app add the security headers.
 
 <!-- Versions before 0.5.1 have no tag in this repository, so they have no link. -->
 
-[Unreleased]: https://github.com/evocaslab/keel/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/evocaslab/keel/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/evocaslab/keel/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/evocaslab/keel/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/evocaslab/keel/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/evocaslab/keel/compare/v0.6.1...v0.7.0
