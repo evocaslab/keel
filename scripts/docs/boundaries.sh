@@ -5,14 +5,18 @@
 # Usage: scripts/docs/boundaries.sh
 #
 #   reqwest                     src/http.rs (`client`), src/telemetry.rs (`otlp`), cloudflare (`cloudflare-access`)
-#   axum                        src/error.rs, src/guard.rs, src/health.rs (`axum`), proxy_identity (`proxy-identity`)
+#   axum                        src/error.rs, src/guard.rs, src/health.rs (`axum`), proxy_identity (`proxy-identity`),
+#                               src/delivery.rs (`delivery`), idempotency (`idempotency`)
 #   serde                       the three `axum` files, cloudflare (`cloudflare-access`)
-#   tokio                       src/shutdown.rs (`shutdown`), cloudflare (its tests only, a dev-dependency)
-#   tracing                     the `axum` files, src/telemetry.rs (`telemetry`), proxy_identity (`proxy-identity`)
+#   tokio                       src/shutdown.rs (`shutdown`), cloudflare (its tests only, a dev-dependency),
+#                               idempotency
+#   tracing                     the `axum` files, src/telemetry.rs (`telemetry`), proxy_identity, delivery, idempotency
 #   tracing_subscriber, getrandom src/telemetry.rs (feature `telemetry`)
 #   "proxy_identity" is src/proxy_identity.rs and src/proxy_identity/cloudflare.rs; "cloudflare" is the latter.
+#   "idempotency" is src/idempotency.rs and src/idempotency/postgres.rs (`idempotency-postgres`).
 #
-# One line per problem, then exit 1; prints "ok: ..." and exits 0 when clean. Run by `dossier check` (boundaries).
+# One line per problem, then exit 1; prints "ok: ..." and exits 0 when clean. Run by the gate (stage `boundaries`)
+# and by `dossier check` (boundaries).
 # No network, no build: text matching over src/, comment lines skipped.
 set -euo pipefail
 
@@ -39,11 +43,13 @@ check() {
 
 proxy=src/proxy_identity.rs
 cloudflare=src/proxy_identity/cloudflare.rs
+delivery=src/delivery.rs
+idempotency=(src/idempotency.rs src/idempotency/postgres.rs)
 check reqwest src/http.rs src/telemetry.rs "${cloudflare}"
-check axum src/error.rs src/guard.rs src/health.rs "${proxy}" "${cloudflare}"
+check axum src/error.rs src/guard.rs src/health.rs "${proxy}" "${cloudflare}" "${delivery}" "${idempotency[@]}"
 check serde src/error.rs src/guard.rs src/health.rs "${cloudflare}"
-check tokio src/shutdown.rs "${cloudflare}"
-check tracing src/error.rs src/guard.rs src/health.rs src/telemetry.rs "${proxy}"
+check tokio src/shutdown.rs "${cloudflare}" "${idempotency[@]}"
+check tracing src/error.rs src/guard.rs src/health.rs src/telemetry.rs "${proxy}" "${delivery}" "${idempotency[@]}"
 check tracing_subscriber src/telemetry.rs
 check getrandom src/telemetry.rs
 
