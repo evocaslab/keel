@@ -37,7 +37,7 @@ jobs:
 
   release:
     needs: changelog
-    uses: evocaslab/.github/.github/workflows/rust-lib-release.yml@196a2d5ba5a5b7ae1d8f8b051f53c6ddb62bfe02 # main
+    uses: evocaslab/.github/.github/workflows/rust-lib-release.yml@f096632621b4b18743079558388ed28a73194650 # main
     permissions:
       contents: write # the GitHub release
       id-token: write # crates.io trusted publishing (OIDC), used while there is no token secret
