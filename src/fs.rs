@@ -40,9 +40,21 @@ impl Mode {
 /// Symlinks: a symlink at `path` is **replaced** by the new file, not followed (the rename swaps the directory
 /// entry), so a planted link cannot redirect the write; keep the target out of untrusted folders anyway.
 ///
+/// The result is a new file: the permissions and owner of a file already at `path` are not carried over, so pass
+/// [`Mode::file`] (or [`Mode::private`]) when the file must not be readable by others.
+///
 /// # Errors
 ///
 /// Any I/O error from creating the folder, writing, syncing or renaming.
+///
+/// # Examples
+///
+/// ```no_run
+/// use keel::fs::{Mode, atomic_write};
+///
+/// atomic_write(std::path::Path::new("state/token"), b"value", Mode::private())?;
+/// # Ok::<(), std::io::Error>(())
+/// ```
 pub fn atomic_write(path: &Path, bytes: &[u8], mode: Mode) -> io::Result<()> {
     let parent = match path.parent() {
         Some(p) if !p.as_os_str().is_empty() => p,

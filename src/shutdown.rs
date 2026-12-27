@@ -44,6 +44,32 @@ pub async fn signal() {
 ///
 /// Returns `true` when it finished in time, `false` when the limit passed first and the caller should
 /// exit anyway.
+///
+/// The limit counts from this call, so call it after the stop was asked for. Wrapping the whole server in it
+/// from the start would end the server after `limit` of normal work.
+///
+/// # Examples
+///
+/// ```no_run
+/// use std::time::Duration;
+///
+/// use keel::shutdown::{drain, signal};
+///
+/// #[tokio::main]
+/// async fn main() {
+///     let (stop, mut stopping) = tokio::sync::watch::channel(false);
+///     let server = tokio::spawn(async move {
+///         // Serve here, with `stopping.changed()` as the server's graceful-shutdown future.
+///         let _ = stopping.changed().await;
+///     });
+///
+///     signal().await;
+///     let _ = stop.send(true);
+///     if !drain(server, Duration::from_secs(10)).await {
+///         // Requests are still running: exit anyway.
+///     }
+/// }
+/// ```
 pub async fn drain<F: Future>(work: F, limit: Duration) -> bool {
     tokio::time::timeout(limit, work).await.is_ok()
 }
