@@ -145,7 +145,11 @@ async fn counts(db: &mut PgConnection, table: &str, set: &str) -> Result<Counts,
 
 /// Delete a named set in one transaction. Supply unqualified table names, children first,
 /// including every table reachable by a cascade or trigger. Use a trusted search path and
-/// a role that sees all rows. Counts cannot detect substitutions that preserve cardinality.
+/// a role that sees all rows.
+///
+/// The proof is by counts, so it does not see a real row that stays but changes: a swapped
+/// row, or a link into the set that `ON DELETE SET NULL` or a trigger clears. Forbid links
+/// from real rows to demo rows in the application, or give them `RESTRICT`, which fails here.
 ///
 /// # Errors
 ///
