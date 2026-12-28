@@ -11,6 +11,12 @@ client with required timeouts, and fixed-window counters. You turn on the parts 
 your own [axum](https://github.com/tokio-rs/axum) app. No framework, storage or schema of its own:
 [why, and when not to use it](WHY.md). Part of [evocaslab](https://github.com/evocaslab).
 
+<!-- dossier:readme-badges:start -->
+
+[![CI](https://github.com/evocaslab/keel/actions/workflows/check.yml/badge.svg)](https://github.com/evocaslab/keel/actions/workflows/check.yml) [![Release](https://img.shields.io/github/v/tag/evocaslab/keel?sort=semver&label=release)](https://github.com/evocaslab/keel/tags) [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](https://github.com/evocaslab/keel/blob/HEAD/LICENSE) ![MSRV 1.100](https://img.shields.io/badge/MSRV-1.100-blue)
+
+<!-- dossier:readme-badges:end -->
+
 Status: beta. Releases are tagged, and while the version is `0.x` a minor release may break the API.
 
 ## Install
@@ -209,7 +215,7 @@ crates.io shows `README.registry.md`, a generated copy of this file with absolut
 version. After a README or version change, rewrite it (the gate's `dossier` hooks fail until then):
 
 ```bash
-uvx --from evocaslab-dossier==0.8.1 dossier registry --write
+uvx --from evocaslab-dossier==0.8.2 dossier registry --write
 ```
 
 CI: `.github/workflows/check.yml` runs `just q-check` on every push to `main` and every pull request;
