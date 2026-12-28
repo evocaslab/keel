@@ -93,7 +93,7 @@ changed_py() {
 
 ty_changed() {
   local files
-  files="$(changed_py)"
+  files="$(set -e; changed_py)"
   if [[ -z "${files}" ]]; then
     echo "no changed Python files"
     return 0
@@ -124,7 +124,7 @@ print_summary() {
 record_pass() {
   local tree
   [[ -z "${failed}" ]] || return 0
-  tree="$(clean_tree)"
+  tree="$(set -e; clean_tree)"
   if [[ -z "${tree}" ]]; then
     echo "pass not recorded: uncommitted changes"
     return 0
@@ -137,8 +137,8 @@ record_pass() {
 
 case "${mode}" in
   passed)
-    tree="$(clean_tree)"
-    if [[ -n "${tree}" && -f "${shared_passed}/${tree}" ]]; then
+    tree="$(set -e; clean_tree)"
+    if [[ -n "${tree}" &&-f "${shared_passed}/${tree}" ]]; then
       echo "passed: $(cat "${shared_passed}/${tree}")"
       exit 0
     fi
