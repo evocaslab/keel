@@ -1,6 +1,6 @@
 # Version updates wait 7 days after a release, like `exclude-newer = "7 days"` in pyproject.toml: a bot value
 # shorter than the lock's opens PRs `uv lock` cannot resolve. Security updates bypass the cooldown.
-# https://github.com/evocaslab/hq/blob/main/practices/supply-chain-security.md
+# https://hq.evocaslab.com/id/P-bsa8a/supply-chain-security
 version: 2
 updates:
   - package-ecosystem: uv
