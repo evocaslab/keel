@@ -138,7 +138,7 @@ record_pass() {
 case "${mode}" in
   passed)
     tree="$(set -e; clean_tree)"
-    if [[ -n "${tree}" &&-f "${shared_passed}/${tree}" ]]; then
+    if [[ -n "${tree}" && -f "${shared_passed}/${tree}" ]]; then
       echo "passed: $(cat "${shared_passed}/${tree}")"
       exit 0
     fi
