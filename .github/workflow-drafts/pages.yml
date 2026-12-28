@@ -1,4 +1,4 @@
-# Draft (from evocaslab/repo-template): GitHub runs workflows only from .github/workflows/. Move this file there once
+# Draft (from the repo template's): GitHub runs workflows only from .github/workflows/. Move this file there once
 # the repo is public (Pages needs a public repo on the free plan). The site is served at
 # https://docs.evocaslab.com/keel/ through the org site's custom domain; never link the github.io URL (HQ
 # practices/public-repo-standard.md, docs site). The site is the crate's rustdoc (all features) with an index page
