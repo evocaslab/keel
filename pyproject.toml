@@ -32,14 +32,14 @@ dev = [
     #
     # [linting]-[BEGIN]
     # Pre-commit runner
-    "prek>=0.6.1",
+    "prek>=0.6.2",
     # Main linter/formatter
     "ruff>=0.17.8",
     # [linting]-[END]
     #
     # [task]-[BEGIN]
     # Task runner
-    "rust-just>=1.58.0",
+    "rust-just>=1.60.0",
     # [task]-[END]
     #
     # [extra_code_quality]-[BEGIN]
