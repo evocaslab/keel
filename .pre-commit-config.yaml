@@ -106,7 +106,7 @@ repos:
 
 -   repo: https://github.com/evocaslab/dossier
     # README links reach every dossier part, and the generated crates.io readme is current (README "Develop").
-    rev: a9ce57e011a4f188fad785845d72a0d2df8826e8  # frozen: v0.8.0
+    rev: c6aa9bea371e5265d5a2296a58b21d588061245a  # frozen: v0.8.1
     hooks:
     -   id: dossier
         alias: dossier-reachable
