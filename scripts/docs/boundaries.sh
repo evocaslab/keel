@@ -30,7 +30,7 @@ check() {
     for file in $(grep -rlE "^[^/]*\\b${crate}::" src || true); do
         ok=0
         for allowed in "$@"; do
-            if [[ "${file}" = "${allowed}" ]]; then
+            if [[ "${file}" == "${allowed}" ]]; then
                 ok=1
             fi
         done

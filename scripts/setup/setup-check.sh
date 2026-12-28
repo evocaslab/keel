@@ -51,7 +51,7 @@ if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
 else
     row miss "gh auth" "gh auth login && gh auth setup-git"
 fi
-if git config --global --get-regexp '^credential\..*helper$' 2>/dev/null | grep -q 'gh auth git-credential'; then
+if grep -q 'gh auth git-credential' < <(git config --global --get-regexp '^credential\..*helper$' 2>/dev/null); then
     row ok "git credentials" "gh"
 else
     row warn "git credentials" "gh auth setup-git"
