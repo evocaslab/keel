@@ -6,6 +6,8 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-29
+
 ### Added
 
 - Feature `overload`: `overload::Overload` and `overload::apply`, a maximum of requests in progress and a request

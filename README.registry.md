@@ -2,15 +2,15 @@
 # keel
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/evocaslab/keel/v0.10.0/brand/generated/wordmark-dark.svg">
-  <img alt="keel logo" src="https://raw.githubusercontent.com/evocaslab/keel/v0.10.0/brand/generated/wordmark.svg" height="56">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/evocaslab/keel/v0.11.0/brand/generated/wordmark-dark.svg">
+  <img alt="keel logo" src="https://raw.githubusercontent.com/evocaslab/keel/v0.11.0/brand/generated/wordmark.svg" height="56">
 </picture>
 
 The small mechanisms every Rust web service needs to run well: an injectable clock, graceful shutdown, secrets in
 config, atomic file writes, tracing setup, JSON errors, health routes, CSRF and security-header guards, an HTTP
 client with required timeouts, and fixed-window counters. You turn on the parts you need as features and plug them into
 your own [axum](https://github.com/tokio-rs/axum) app. No framework, storage or schema of its own:
-[why, and when not to use it](https://github.com/evocaslab/keel/blob/v0.10.0/WHY.md). Part of [evocaslab](https://github.com/evocaslab).
+[why, and when not to use it](https://github.com/evocaslab/keel/blob/v0.11.0/WHY.md). Part of [evocaslab](https://github.com/evocaslab).
 
 <!-- dossier:readme-badges:start -->
 
@@ -26,14 +26,14 @@ From [crates.io](https://crates.io/crates/evocaslab-keel), for versions publishe
 
 ```toml
 [dependencies]
-keel = { version = "0.10.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
+keel = { version = "0.11.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
 ```
 
 Or a git dependency pinned to a tag, never a branch (`Cargo.lock` records the commit):
 
 ```toml
 [dependencies]
-keel = { git = "https://github.com/evocaslab/keel", tag = "v0.10.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
+keel = { git = "https://github.com/evocaslab/keel", tag = "v0.11.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
 ```
 
 From v0.6.0 the package is named `evocaslab-keel` (the import stays `keel`), so the line carries
@@ -44,7 +44,7 @@ Features: `ids` (uuid), `shutdown` (tokio), `telemetry` (tracing), `otlp` (span 
 ## Use
 
 A service with health routes, security headers, CSRF protection and a clean stop on ctrl-c or SIGTERM. The whole program
-is [examples/service.rs](https://github.com/evocaslab/keel/blob/v0.10.0/examples/service.rs); besides keel it needs `axum` and `tokio`.
+is [examples/service.rs](https://github.com/evocaslab/keel/blob/v0.11.0/examples/service.rs); besides keel it needs `axum` and `tokio`.
 
 ```rust,ignore
 keel::telemetry::init("info")?;
@@ -80,8 +80,8 @@ Each web API behaviour the library promises is asserted by a test in `tests/prac
 | `error` | `axum` | `ApiError` answers `{code, detail, fields?, request_id?}`, `with_request_id`, `Retry-After` on 429, a 500 logs its cause and leaks nothing |
 | `delivery` | `delivery` | `apply(router)`: gzip and brotli, and `no-store` unless a route opts in: `revalidate` (`ETag`, `304`), `immutable` (hashed build files), `shell` (`index.html`), `secret` (never stored, never compressed); event streams stay untouched |
 | `demo_data` | `demo-data` | `Registry` of named fixtures, `stable_id` and transactional PostgreSQL `remove` with per-table counts. Use nullable `origin text` (NULL for real rows, set name for demo rows). Pass every affected table, children first. |
-| `idempotency` | `idempotency` | `Idempotency` + `apply`: an `Idempotency-Key` layer, so a repeated unsafe request gets the first answer (422 on another body, 409 while the first runs); the app inserts `Caller`; `Store` trait, bounded `MemoryStore`, `PostgresStore` (feature `idempotency-postgres`), `assert_twice_is_once` for tests; [docs/idempotency.md](https://github.com/evocaslab/keel/blob/v0.10.0/docs/idempotency.md) |
-| `overload` | `overload` | `Overload::new(max, timeout)` + `apply`: over the limit 503 with `Retry-After` at once, exempt health paths, `refused()` for a metric; an open stream keeps its place; [docs/overload.md](https://github.com/evocaslab/keel/blob/v0.10.0/docs/overload.md) |
+| `idempotency` | `idempotency` | `Idempotency` + `apply`: an `Idempotency-Key` layer, so a repeated unsafe request gets the first answer (422 on another body, 409 while the first runs); the app inserts `Caller`; `Store` trait, bounded `MemoryStore`, `PostgresStore` (feature `idempotency-postgres`), `assert_twice_is_once` for tests; [docs/idempotency.md](https://github.com/evocaslab/keel/blob/v0.11.0/docs/idempotency.md) |
+| `overload` | `overload` | `Overload::new(max, timeout)` + `apply`: over the limit 503 with `Retry-After` at once, exempt health paths, `refused()` for a metric; an open stream keeps its place; [docs/overload.md](https://github.com/evocaslab/keel/blob/v0.11.0/docs/overload.md) |
 | `health` | `axum` | `liveness()` (no dependency touched), `readiness(&checks)` (503 and the check names, never the failure text) |
 | `config` | always | `Secret<T>` (Debug/Display print `Secret(..)`), `env_or_file(get, name, strict_perms)` (`NAME` or `NAME_FILE`, never both, trimmed), `first_set(get, names)` (deprecated-name fallback, returns the name used), `validated_url` (absolute http(s), no credentials/query/fragment); loaders take a lookup closure, no process env |
 | `fs` | always | `atomic_write(path, bytes, Mode)`: temp file in the same folder (mode at creation), fsync, rename, folder fsync; temp removed on error; a symlink at the target is replaced, not followed |
@@ -149,28 +149,28 @@ A bad endpoint or header is one warning and no export; a collector that is down 
 
 ### More
 
-API: [docs.rs](https://docs.rs/evocaslab-keel) or `cargo doc --open`. Who uses which module, and why: [docs/use-cases.md](https://github.com/evocaslab/keel/blob/v0.10.0/docs/use-cases.md); each goal with
-its test: [docs/user-stories.md](https://github.com/evocaslab/keel/blob/v0.10.0/docs/user-stories.md); decisions: [docs/decisions/](https://github.com/evocaslab/keel/blob/v0.10.0/docs/decisions/README.md).
+API: [docs.rs](https://docs.rs/evocaslab-keel) or `cargo doc --open`. Who uses which module, and why: [docs/use-cases.md](https://github.com/evocaslab/keel/blob/v0.11.0/docs/use-cases.md); each goal with
+its test: [docs/user-stories.md](https://github.com/evocaslab/keel/blob/v0.11.0/docs/user-stories.md); decisions: [docs/decisions/](https://github.com/evocaslab/keel/blob/v0.11.0/docs/decisions/README.md).
 
 ## Docs map
 
-- [WHY.md](https://github.com/evocaslab/keel/blob/v0.10.0/WHY.md): why keel and not a framework or a copy.
-- [ARCHITECTURE.md](https://github.com/evocaslab/keel/blob/v0.10.0/ARCHITECTURE.md): modules, features and boundaries.
-- [docs/use-cases.md](https://github.com/evocaslab/keel/blob/v0.10.0/docs/use-cases.md), [docs/user-stories.md](https://github.com/evocaslab/keel/blob/v0.10.0/docs/user-stories.md): who uses what, and the tests.
-- [docs/decisions/](https://github.com/evocaslab/keel/blob/v0.10.0/docs/decisions/README.md): decision records.
-- [CHANGELOG.md](https://github.com/evocaslab/keel/blob/v0.10.0/CHANGELOG.md): changes between versions.
-- [SECURITY.md](https://github.com/evocaslab/keel/blob/v0.10.0/SECURITY.md): supported versions and private vulnerability reporting.
-- [CONTRIBUTING.md](https://github.com/evocaslab/keel/blob/v0.10.0/CONTRIBUTING.md): how to contribute.
-- [docs/brand.md](https://github.com/evocaslab/keel/blob/v0.10.0/docs/brand.md): name, tagline and look.
-- [docs/idempotency.md](https://github.com/evocaslab/keel/blob/v0.10.0/docs/idempotency.md): when to use an idempotency key, and its limits.
+- [WHY.md](https://github.com/evocaslab/keel/blob/v0.11.0/WHY.md): why keel and not a framework or a copy.
+- [ARCHITECTURE.md](https://github.com/evocaslab/keel/blob/v0.11.0/ARCHITECTURE.md): modules, features and boundaries.
+- [docs/use-cases.md](https://github.com/evocaslab/keel/blob/v0.11.0/docs/use-cases.md), [docs/user-stories.md](https://github.com/evocaslab/keel/blob/v0.11.0/docs/user-stories.md): who uses what, and the tests.
+- [docs/decisions/](https://github.com/evocaslab/keel/blob/v0.11.0/docs/decisions/README.md): decision records.
+- [CHANGELOG.md](https://github.com/evocaslab/keel/blob/v0.11.0/CHANGELOG.md): changes between versions.
+- [SECURITY.md](https://github.com/evocaslab/keel/blob/v0.11.0/SECURITY.md): supported versions and private vulnerability reporting.
+- [CONTRIBUTING.md](https://github.com/evocaslab/keel/blob/v0.11.0/CONTRIBUTING.md): how to contribute.
+- [docs/brand.md](https://github.com/evocaslab/keel/blob/v0.11.0/docs/brand.md): name, tagline and look.
+- [docs/idempotency.md](https://github.com/evocaslab/keel/blob/v0.11.0/docs/idempotency.md): when to use an idempotency key, and its limits.
 
 ## Use with AI agents
 
-The repo ships one agent skill, [skills/keel/SKILL.md](https://github.com/evocaslab/keel/blob/v0.10.0/skills/keel/SKILL.md): when an agent should reach for a keel
+The repo ships one agent skill, [skills/keel/SKILL.md](https://github.com/evocaslab/keel/blob/v0.11.0/skills/keel/SKILL.md): when an agent should reach for a keel
 module instead of writing its own, how to add the dependency pinned to a tag, and which module covers what. It runs
 no scripts and fetches nothing. Copy the `skills/keel` folder into your agent's skills directory (for Claude Code,
 `.claude/skills/`) to use it. keel has no CLI; the API contract is the rustdoc (`cargo doc --open`) and
-[CHANGELOG.md](https://github.com/evocaslab/keel/blob/v0.10.0/CHANGELOG.md). This repo's own rules for agents are in [AGENTS.md](https://github.com/evocaslab/keel/blob/v0.10.0/AGENTS.md).
+[CHANGELOG.md](https://github.com/evocaslab/keel/blob/v0.11.0/CHANGELOG.md). This repo's own rules for agents are in [AGENTS.md](https://github.com/evocaslab/keel/blob/v0.11.0/AGENTS.md).
 
 ## Words inside the library and in callers
 
@@ -200,7 +200,7 @@ this is one crate with feature flags, and a word that needs caller meaning stays
 
 1. Change `version` (crates.io) or `tag = "vX.Y.Z"` (git) in the consumer's `Cargo.toml`, run `cargo update -p evocaslab-keel` (`-p keel` for
    v0.5.1 and older).
-2. Read [CHANGELOG.md](https://github.com/evocaslab/keel/blob/v0.10.0/CHANGELOG.md) between the two tags, the __Migration__ lines first.
+2. Read [CHANGELOG.md](https://github.com/evocaslab/keel/blob/v0.11.0/CHANGELOG.md) between the two tags, the __Migration__ lines first.
 3. Run the consumer's gate and its compatibility test; if red, stay on the old tag and file an item.
 
 A fix needed in the library is a branch here and a new patch release, never a `[patch]` in the consumer.
@@ -261,13 +261,13 @@ Generated from `needs.yaml` (`needs render`).
 Most of this code and documentation is written by AI coding agents (Claude Code and others) under the maintainer's
 direction. Changes pass the repository's automated checks before they land: tests, lints, secret and dependency scans.
 Not every line is reviewed by a person. The working rules are in
-[AGENTS.md](https://github.com/evocaslab/keel/blob/v0.10.0/AGENTS.md).
+[AGENTS.md](https://github.com/evocaslab/keel/blob/v0.11.0/AGENTS.md).
 
 ## License
 
-Licensed under either of the Apache License 2.0 ([LICENSE-APACHE](https://github.com/evocaslab/keel/blob/v0.10.0/LICENSE-APACHE)) or the MIT license
-([LICENSE-MIT](https://github.com/evocaslab/keel/blob/v0.10.0/LICENSE-MIT)), at your option (SPDX: `MIT OR Apache-2.0`). Documentation: CC BY 4.0. The name is not licensed; see
-[TRADEMARKS.md](https://github.com/evocaslab/keel/blob/v0.10.0/TRADEMARKS.md). Contributions: [CONTRIBUTING.md](https://github.com/evocaslab/keel/blob/v0.10.0/CONTRIBUTING.md) (DCO sign-off, no CLA).
+Licensed under either of the Apache License 2.0 ([LICENSE-APACHE](https://github.com/evocaslab/keel/blob/v0.11.0/LICENSE-APACHE)) or the MIT license
+([LICENSE-MIT](https://github.com/evocaslab/keel/blob/v0.11.0/LICENSE-MIT)), at your option (SPDX: `MIT OR Apache-2.0`). Documentation: CC BY 4.0. The name is not licensed; see
+[TRADEMARKS.md](https://github.com/evocaslab/keel/blob/v0.11.0/TRADEMARKS.md). Contributions: [CONTRIBUTING.md](https://github.com/evocaslab/keel/blob/v0.11.0/CONTRIBUTING.md) (DCO sign-off, no CLA).
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as
 defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
