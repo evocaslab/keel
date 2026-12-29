@@ -54,10 +54,14 @@ cloudflare-access = ["proxy-identity", "client", "dep:jsonwebtoken", "dep:serde"
 idempotency = ["axum", "axum/original-uri", "dep:sha2", "dep:tokio", "tokio/sync", "dep:tower", "tower/util"]
 # `idempotency-postgres` (implies `idempotency`): `PostgresStore` and its migration; pulls in `sqlx` (tokio, PostgreSQL, no TLS: the app picks it).
 idempotency-postgres = ["idempotency", "dep:sqlx"]
+# `overload`: the in-flight limit and request timeout layer; pulls in `axum` (feature `axum`, for the error body), `http-body`, `tokio`.
+overload = ["axum", "dep:http-body", "dep:tokio", "tokio/sync", "tokio/time"]
 
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["json"], optional = true }
 getrandom = { version = "0.4.3", optional = true }
+# The body trait's frame types, which axum does not re-export; already in axum's tree.
+http-body = { version = "1", optional = true }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs"], optional = true }
 opentelemetry = { version = "0.33", default-features = false, features = ["trace"], optional = true }
 opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace"], optional = true }
@@ -77,7 +81,7 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 uuid = { version = "1.29", default-features = false, features = ["std", "v7"], optional = true }
 
 [dev-dependencies]
-keel = { path = ".", package = "evocaslab-keel", features = ["demo-data", "ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access", "delivery", "idempotency", "idempotency-postgres"] }
+keel = { path = ".", package = "evocaslab-keel", features = ["demo-data", "ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access", "delivery", "idempotency", "idempotency-postgres", "overload"] }
 axum = { version = "0.8.9", default-features = false, features = ["json", "tokio", "http1"] }
 tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }

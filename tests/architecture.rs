@@ -86,6 +86,7 @@ fn features_gate_the_optional_modules() {
         ("demo-data", "demo_data"),
         ("idempotency", "idempotency"),
         ("ids", "ids"),
+        ("overload", "overload"),
         ("proxy-identity", "proxy_identity"),
         ("shutdown", "shutdown"),
         ("telemetry", "telemetry"),
