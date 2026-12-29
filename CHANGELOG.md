@@ -6,6 +6,12 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+### Added
+
+- Feature `overload`: `overload::Overload` and `overload::apply`, a maximum of requests in progress and a request
+  timeout for axum. Over either, the answer is 503 with `Retry-After` in the error body; named paths are exempt; a
+  response keeps its place until its body ends; `refused()` counts refusals. `docs/overload.md` says how to use it.
+
 ## [0.10.0] - 2026-12-28
 
 ### Added

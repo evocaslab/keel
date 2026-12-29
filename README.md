@@ -38,7 +38,7 @@ keel = { git = "https://github.com/evocaslab/keel", tag = "v0.10.0", package = "
 From v0.6.0 the package is named `evocaslab-keel` (the import stays `keel`), so the line carries
 `package = "evocaslab-keel"`; up to v0.5.1 it is named `keel`.
 
-Features: `ids` (uuid), `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing), `cloudflare-access` (proxy-identity, client, jsonwebtoken), `delivery` (axum, sha2, tower-http, tracing), `idempotency` (axum, sha2, tower), `idempotency-postgres` (idempotency, sqlx), `demo-data` (sha2, sqlx). `config`, `fs` and `window` need none.
+Features: `ids` (uuid), `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing), `cloudflare-access` (proxy-identity, client, jsonwebtoken), `delivery` (axum, sha2, tower-http, tracing), `idempotency` (axum, sha2, tower), `idempotency-postgres` (idempotency, sqlx), `demo-data` (sha2, sqlx), `overload` (axum, http-body, tokio). `config`, `fs` and `window` need none.
 
 ## Use
 
@@ -80,6 +80,7 @@ Each web API behaviour the library promises is asserted by a test in `tests/prac
 | `delivery` | `delivery` | `apply(router)`: gzip and brotli, and `no-store` unless a route opts in: `revalidate` (`ETag`, `304`), `immutable` (hashed build files), `shell` (`index.html`), `secret` (never stored, never compressed); event streams stay untouched |
 | `demo_data` | `demo-data` | `Registry` of named fixtures, `stable_id` and transactional PostgreSQL `remove` with per-table counts. Use nullable `origin text` (NULL for real rows, set name for demo rows). Pass every affected table, children first. |
 | `idempotency` | `idempotency` | `Idempotency` + `apply`: an `Idempotency-Key` layer, so a repeated unsafe request gets the first answer (422 on another body, 409 while the first runs); the app inserts `Caller`; `Store` trait, bounded `MemoryStore`, `PostgresStore` (feature `idempotency-postgres`), `assert_twice_is_once` for tests; [docs/idempotency.md](docs/idempotency.md) |
+| `overload` | `overload` | `Overload::new(max, timeout)` + `apply`: over the limit 503 with `Retry-After` at once, exempt health paths, `refused()` for a metric; an open stream keeps its place; [docs/overload.md](docs/overload.md) |
 | `health` | `axum` | `liveness()` (no dependency touched), `readiness(&checks)` (503 and the check names, never the failure text) |
 | `config` | always | `Secret<T>` (Debug/Display print `Secret(..)`), `env_or_file(get, name, strict_perms)` (`NAME` or `NAME_FILE`, never both, trimmed), `first_set(get, names)` (deprecated-name fallback, returns the name used), `validated_url` (absolute http(s), no credentials/query/fragment); loaders take a lookup closure, no process env |
 | `fs` | always | `atomic_write(path, bytes, Mode)`: temp file in the same folder (mode at creation), fsync, rename, folder fsync; temp removed on error; a symlink at the target is replaced, not followed |
@@ -187,6 +188,7 @@ not a domain: it knows no business concept, and the same word can mean more in a
 | key (`FixedWindows`) | any hashable value that is counted apart from others | what is being bounded: one kind of event, one record, everything at once |
 | `Origin`, set, key (`demo_data`) | real or named demo data, a group of fixtures and a stable row key within it | set names, fixtures, table order and insert statements |
 | `Caller`, key (`idempotency`) | an opaque text that separates keys; the `Idempotency-Key` header value | who counts as one caller: a user, a tenant and a user, an API client |
+| limit, exempt path (`overload`) | how many requests are in progress at once, and paths never refused | the number (from a load measurement), the timeout, which routes are health routes |
 | window, limit | a stretch of time from a key's first call, and a count in it | how long and how many, chosen per use |
 | `VerifiedProxyIdentity` | a proxy-verified principal (`provider`, `kind`, `subject`, `email`, `name`) | which local account or role it maps to |
 

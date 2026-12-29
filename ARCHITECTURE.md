@@ -1,6 +1,6 @@
 # Architecture
 
-Reviewed against the code on 2026-12-27.
+Reviewed against the code on 2026-12-29.
 
 keel is a Rust library (a crate, delivered as a git tag and, once the release workflow's publish job is switched on,
 as `evocaslab-keel` on crates.io) with the basics every evocaslab web
@@ -45,7 +45,7 @@ parts inside it, with the cargo feature each needs (`Cargo.toml`, `[features]`).
 ```mermaid
 flowchart TB
     accTitle: Containers
-    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config, fs and window. Feature-gated modules are ids, shutdown, telemetry, the axum group of error, health and guard, delivery, the http client, proxy_identity, demo_data and idempotency with its in-memory and PostgreSQL stores.
+    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config, fs and window. Feature-gated modules are ids, shutdown, telemetry, the axum group of error, health and guard, delivery, the http client, proxy_identity, demo_data, idempotency with its in-memory and PostgreSQL stores, and overload.
     subgraph proc["Service process"]
         code["Service code [Rust, owns the domain]"]
         subgraph core["keel always on"]
@@ -58,6 +58,7 @@ flowchart TB
             idsmod["ids [feature ids]"]
             idem["idempotency [layer, MemoryStore, PostgresStore]"]
             demo["demo_data [feature demo-data]"]
+            overloadmod["overload [feature overload]"]
             shutdown["shutdown [feature shutdown]"]
             telemetry["telemetry [features telemetry, otlp]"]
             axumgrp["error, health, guard [feature axum]"]
@@ -81,7 +82,7 @@ flowchart TB
     classDef store fill:#E0ECE0,stroke:#2E7D32,stroke-width:2px,color:#1B1F24
     classDef trigger fill:#F1E7D9,stroke:#A35F00,stroke-width:2px,color:#1B1F24
     classDef external fill:#E9E9E9,stroke:#6E6E6E,stroke-width:2px,color:#1B1F24,stroke-dasharray:5 3
-    class code,clock,config,fsmod,winmod,idsmod,idem,demo,shutdown,telemetry,axumgrp,deliverymod,httpc,proxyid service
+    class code,clock,config,fsmod,winmod,idsmod,idem,demo,shutdown,telemetry,axumgrp,deliverymod,httpc,proxyid,overloadmod service
     class pm trigger
     class user person
     class up,sink,otel external
@@ -95,7 +96,7 @@ pulls `axum`, `serde`, `tracing`; `delivery` pulls `axum`, `tower-http` (gzip, b
 `tracing`; `cloudflare-access` pulls `proxy-identity`, `client`, `jsonwebtoken` (aws-lc-rs backend, already built for
 rustls), `serde`, `serde_json`; its one outbound call is the team's JWKS URL
 (`https://<team domain>/cdn-cgi/access/certs`), cached, refetched on an unknown `kid`. No feature is on by default.
-Always available: `time` only.
+`overload` implies `axum` and pulls `http-body` and `tokio`. Always available: `time` only.
 
 ## Codemap
 
@@ -115,6 +116,8 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
   Builds on `error::ApiError` and `clock`; knows no route, user, table or transaction type.
 - `src/idempotency/postgres.rs` (`idempotency-postgres`): `PostgresStore`, `SCHEMA` (`migrations/postgres/`),
   `done_in`, `purge`. Owns the table `keel_idempotency_key`; the app applies the migration and passes the pool.
+- `src/overload.rs` (`overload`): `Overload` and `apply`, the in-flight limit and request timeout; holds the places and
+  the refusal count in memory. Builds on `error::ApiError`; knows no route but the exempt paths the caller names.
 - `src/ids.rs` (`ids`): `new_id`, `parse_id`, `IdError`. `UUIDv7` only; knows no entity or table.
 - `src/shutdown.rs` (`shutdown`): `signal()` (ctrl-c, SIGTERM) and `drain()`. Knows `tokio`; not the server.
 - `src/telemetry.rs` (`telemetry`): `init`, `filter`, `Style`, request ids, and with `otlp` `init_with_otlp` and
@@ -143,7 +146,7 @@ handler; the answer goes back the same way, so `defaults` sees the final headers
 ## State machines
 
 One: an idempotency key in a `Store` (`src/idempotency.rs`). Otherwise `FixedClock` holds one instant behind a
-`Mutex`, and `FixedWindows` a map of counts: values, not state machines.
+`Mutex`, `FixedWindows` a map of counts and `Overload` a count of taken places: values, not state machines.
 
 ```mermaid
 stateDiagram-v2
