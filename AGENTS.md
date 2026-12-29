@@ -122,11 +122,11 @@ landing run), and a flaky-tests table for tests that pass on retry
 
 ```bash
 git fetch origin
-git worktree add -b <type>/<short-name> .worktrees/<short-name> origin/main
+git worktree add -b <type>/<short-name> .claude/worktrees/<short-name> origin/main
 ```
 
 - Commits are Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`).
-- Branches: `feat/…`, `fix/…`, `chore/…`, `docs/…`. Worktrees stay in `.worktrees/` (gitignored).
+- Branches: `feat/…`, `fix/…`, `chore/…`, `docs/…`. Worktrees stay in `.claude/worktrees/` (gitignored).
 - Push every commit right away; work in progress goes to the work branch only. Never leave `main` ahead of
   `origin/main`.
 - Land when the gate is green, only by the T2 step of the development flow, which merges `origin/main` first and
