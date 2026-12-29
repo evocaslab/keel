@@ -1,9 +1,4 @@
 //! What `keel::overload` promises: a refusal at once, exempt routes, a stream that holds its place.
-#![expect(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "a test and its helpers fail by panicking"
-)]
 
 use std::num::NonZeroUsize;
 use std::sync::Arc;
