@@ -83,7 +83,7 @@ uuid = { version = "1.29", default-features = false, features = ["std", "v7"], o
 [dev-dependencies]
 keel = { path = ".", package = "evocaslab-keel", features = ["demo-data", "ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access", "delivery", "idempotency", "idempotency-postgres", "overload"] }
 axum = { version = "0.8.9", default-features = false, features = ["json", "tokio", "http1"] }
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["full", "test-util"] }
 tower = { version = "0.5", features = ["util"] }
 # The file services that `delivery` is used with, and a stream for its event-stream test.
 tower-http = { version = "0.7.1", default-features = false, features = ["fs"] }

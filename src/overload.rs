@@ -15,7 +15,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::{Request, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use http_body::{Frame, SizeHint};
@@ -27,9 +27,29 @@ use crate::error::ApiError;
 /// At most one warning about refused requests in this long.
 const LOG_EVERY: Duration = Duration::from_secs(60);
 
+/// Why the layer answered instead of the handler.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Refusal {
+    /// Every place was taken; the handler did not run.
+    Full,
+    /// The handler did not start its answer within the request timeout and was cancelled.
+    TimedOut,
+}
+
+/// The default answer: keel's error body, `overloaded` or `request_timeout`.
+fn error_body(refusal: Refusal) -> Response {
+    let (code, detail) = match refusal {
+        Refusal::Full => ("overloaded", "the service is busy, retry later"),
+        Refusal::TimedOut => ("request_timeout", "the request took too long"),
+    };
+    ApiError::new(StatusCode::SERVICE_UNAVAILABLE, code, detail).into_response()
+}
+
 /// The limit of one router. Clones share the places and the counts.
 #[derive(Debug, Clone)]
 pub struct Overload {
+    answer: fn(Refusal) -> Response,
     places: Arc<Semaphore>,
     max_in_flight: usize,
     request_timeout: Duration,
@@ -48,6 +68,7 @@ impl Overload {
     pub fn new(max_in_flight: NonZeroUsize, request_timeout: Duration) -> Self {
         let max_in_flight = max_in_flight.get().min(Semaphore::MAX_PERMITS);
         Self {
+            answer: error_body,
             places: Arc::new(Semaphore::new(max_in_flight)),
             max_in_flight,
             request_timeout,
@@ -62,6 +83,13 @@ impl Overload {
     #[must_use]
     pub fn retry_after(mut self, secs: u64) -> Self {
         self.retry_after_secs = secs;
+        self
+    }
+
+    /// Answer a refusal in the service's own error format; the layer still sets `Retry-After`.
+    #[must_use]
+    pub fn answer_with(mut self, answer: fn(Refusal) -> Response) -> Self {
+        self.answer = answer;
         self
     }
 
@@ -85,10 +113,13 @@ impl Overload {
             .saturating_sub(self.places.available_permits())
     }
 
-    fn unavailable(&self, code: &str, detail: &str) -> Response {
-        ApiError::new(StatusCode::SERVICE_UNAVAILABLE, code, detail)
-            .with_retry_after(self.retry_after_secs)
-            .into_response()
+    fn unavailable(&self, refusal: Refusal) -> Response {
+        let mut response = (self.answer)(refusal);
+        response.headers_mut().insert(
+            header::RETRY_AFTER,
+            HeaderValue::from(self.retry_after_secs),
+        );
+        response
     }
 
     fn refuse(&self) -> Response {
@@ -103,7 +134,7 @@ impl Overload {
                 "overloaded: requests refused"
             );
         }
-        self.unavailable("overloaded", "the service is busy, retry later")
+        self.unavailable(Refusal::Full)
     }
 }
 
@@ -130,7 +161,7 @@ async fn limit(State(overload): State<Overload>, request: Request, next: Next) -
         return overload.refuse();
     };
     let Ok(response) = timeout(overload.request_timeout, next.run(request)).await else {
-        return overload.unavailable("request_timeout", "the request took too long");
+        return overload.unavailable(Refusal::TimedOut);
     };
     response.map(|body| {
         if body.is_end_stream() {

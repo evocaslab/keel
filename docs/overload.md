@@ -19,6 +19,8 @@ let app = overload::apply(routes, &limit);
 
 - Over the limit: 503 `overloaded` with `Retry-After` (default 1 s), in keel's error body. Nothing waits.
 - A handler that has not answered within the timeout is dropped: 503 `request_timeout`, same header.
+- `answer_with(fn(Refusal) -> Response)` answers in the service's own error format instead (another status or
+  code); the layer still sets `Retry-After`.
 - Exempt paths are never refused nor timed out. Use it for liveness and readiness: a busy service that fails its
   health check gets restarted, which makes the overload worse.
 - `limit.refused()` counts refusals since the start (export it as a metric). At most one warning a minute is logged.

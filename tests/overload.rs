@@ -12,11 +12,11 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use futures_util::stream;
 use keel::error::ErrorBody;
-use keel::overload::{self, Overload};
+use keel::overload::{self, Overload, Refusal};
 use tokio::sync::Notify;
 use tokio::time::timeout;
 use tower::ServiceExt as _;
@@ -120,6 +120,24 @@ async fn a_request_over_its_time_is_answered_503_and_frees_its_place() {
     assert_eq!(late.headers()[header::RETRY_AFTER], "1");
     assert_eq!(code(late).await, "request_timeout");
     assert_eq!((limit.refused(), limit.in_flight()), (0, 0));
+}
+
+#[tokio::test]
+async fn a_service_answers_a_refusal_in_its_own_format() {
+    let limit = one().answer_with(|refusal| {
+        let status = match refusal {
+            Refusal::Full => StatusCode::SERVICE_UNAVAILABLE,
+            _ => StatusCode::GATEWAY_TIMEOUT,
+        };
+        (status, "own body").into_response()
+    });
+    let app = app(&limit, &Held::default());
+
+    let _open = send(&app, "/stream").await;
+    let refused = send(&app, "/quick").await;
+    assert_eq!(refused.headers()[header::RETRY_AFTER], "1");
+    let body = to_bytes(refused.into_body(), 64).await.unwrap();
+    assert_eq!(&body[..], b"own body");
 }
 
 #[tokio::test]
