@@ -1,8 +1,8 @@
 # Brand book: keel
 
-keel is a shared Rust library of EvoCASLab. It has no logo of its own: it carries the lab's umbrella brand
-([evocaslab/site `docs/brand.md`](https://github.com/evocaslab/site/blob/main/docs/brand.md)) and is written as the
-plain word **keel**. Colours and the name live in [`brand/brand.yaml`](../brand/brand.yaml); no other file defines them.
+keel is a shared Rust library of EvoCASLab. Its logo is a generated letter mark in the family colours: it carries the
+lab's umbrella brand and writes its name in lower case. Colours and the name live in
+[`brand/brand.yaml`](../brand/brand.yaml); no other file defines them.
 
 ## Name
 
@@ -46,6 +46,12 @@ Plain and exact, short sentences, no hype. Name the module, the feature and the 
 
 ## Logo rules
 
-- keel has no mark. Where a picture is needed (a docs site header, a social card), use the EvoCASLab mark from
-  evocaslab/site `public/brand/` unchanged, with the word "keel" next to it in the body font.
-- Do not draw a keel-specific logo in this repo: a new mark is made in the HQ brand kit first and copied here.
+The logo is a generated letter mark: the letters KE on a rounded square in the family accent colour, and the letter K
+alone at small sizes. Nobody drew it: [brandforge](https://github.com/evocaslab/brandforge) makes it, the wordmark,
+the icons and the colour tokens in [`brand/generated/`](../brand/generated/) from the `mark:` line of
+[`brand/brand.yaml`](../brand/brand.yaml). After a change there, run `brandforge build .` and commit what it wrote.
+This needs a brandforge that knows `mark:` (0.4.0 or a build from its main branch).
+
+- The family colours are shared with the sibling libraries; the letters and the shape are keel's own.
+- Do not draw another logo by hand in this repo. A drawn mark, if one is ever wanted, is added as a master in
+  `brand.yaml` and replaces the generated one.

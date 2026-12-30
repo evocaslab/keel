@@ -100,7 +100,8 @@ impl VerifiedProxyIdentity {
         if email.is_empty() || expected.is_empty() {
             return false;
         }
-        email.to_lowercase() == expected.to_lowercase()
+        // ASCII-only folding: Unicode lowercasing maps U+212A (Kelvin sign) to `k`.
+        email.eq_ignore_ascii_case(expected)
     }
 }
 
@@ -432,9 +433,26 @@ mod tests {
     }
 
     #[test]
+    fn matches_rejects_non_ascii_lookalikes() {
+        let id = VerifiedProxyIdentity {
+            provider: "tailscale-serve".to_owned(),
+            kind: IdentityKind::User,
+            subject: "kim@example.com".to_owned(),
+            email: Some("kim@example.com".to_owned()),
+            name: None,
+        };
+        // U+212A KELVIN SIGN lowercases to ASCII `k` under Unicode folding.
+        assert!(!id.matches("\u{212A}im@example.com"));
+        assert!(id.matches("KIM@Example.com"));
+    }
+
+    #[test]
     fn tailscale_serve_requires_loopback_listener_and_loopback_peer() {
         let mut headers = HeaderMap::new();
-        headers.insert(TAILSCALE_USER_LOGIN, HeaderValue::from_static("a@b.com"));
+        headers.insert(
+            TAILSCALE_USER_LOGIN,
+            HeaderValue::from_static("a@example.com"),
+        );
 
         let loopback_listener = TailscaleServe::from_listen_addr("127.0.0.1:8080".parse().unwrap());
         let any_listener = TailscaleServe::from_listen_addr("0.0.0.0:8080".parse().unwrap());

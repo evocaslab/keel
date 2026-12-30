@@ -1,7 +1,7 @@
 # Name and logo
 
-"keel" is a trademark of EvoCASLab. The licences of this repository (MIT, Apache-2.0, CC BY 4.0) do not grant any
-right to use it.
+"keel" is a trademark of EvoCASLab, and so is its logo (`brand/generated/`). The licences of this repository (MIT,
+Apache-2.0, CC BY 4.0) do not grant any right to use it.
 
 **You may, without asking:**
 

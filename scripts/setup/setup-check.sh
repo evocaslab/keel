@@ -51,7 +51,7 @@ if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
 else
     row miss "gh auth" "gh auth login && gh auth setup-git"
 fi
-if git config --global --get-regexp '^credential\..*helper$' 2>/dev/null | grep -q 'gh auth git-credential'; then
+if grep -q 'gh auth git-credential' < <(git config --global --get-regexp '^credential\..*helper$' 2>/dev/null); then
     row ok "git credentials" "gh"
 else
     row warn "git credentials" "gh auth setup-git"
@@ -90,9 +90,6 @@ if [[ "$(uname -s)" == Linux ]] && command -v systemctl >/dev/null 2>&1; then
     else
         row warn "linger" "sudo loginctl enable-linger $(id -un)"
     fi
-    timers="$(systemctl --user list-timers --all --no-legend 'claude-rc-*' 2>/dev/null \
-        | grep -o 'claude-rc-[a-z0-9-]*\.timer' | sed 's/\.timer$//' | tr '\n' ' ' || true)"
-    row ok "rc autostart" "${timers:-none (just cc-rc-autostart)}"
 fi
 
 if [[ "${missing}" -ne 0 ]]; then

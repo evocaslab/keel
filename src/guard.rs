@@ -14,6 +14,7 @@
 //! ```
 
 use axum::extract::{Request, State};
+use axum::http::uri::Authority;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -37,7 +38,7 @@ const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
 ///
 /// - a required header is configured and missing or different, or
 /// - `Sec-Fetch-Site` is `cross-site` or `same-site`, or
-/// - `Origin` is present and its host differs from `Host` (the scheme is ignored; `null` never matches) and it is not
+/// - `Origin` is present and its host differs from `Host` (the URL authority on HTTP/2; the scheme is ignored; `null` never matches) and it is not
 ///   one of [`CsrfGuard::allow_origins`], or
 /// - there is no `Origin`, no required header configured and `Sec-Fetch-Site` is not `same-origin` or `none`.
 #[derive(Debug, Clone, Default)]
@@ -90,8 +91,14 @@ impl CsrfGuard {
         self
     }
 
-    /// `Ok` when the request may pass, the rejection text otherwise.
-    fn check(&self, method: &Method, headers: &HeaderMap) -> Result<(), &'static str> {
+    /// `Ok` when the request may pass, the rejection text otherwise. `authority` is the one of the request URI
+    /// (`:authority` on HTTP/2), used when there is no `Host` header.
+    fn check(
+        &self,
+        method: &Method,
+        headers: &HeaderMap,
+        authority: Option<&str>,
+    ) -> Result<(), &'static str> {
         if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) {
             return Ok(());
         }
@@ -110,7 +117,7 @@ impl CsrfGuard {
         match headers.get(header::ORIGIN) {
             Some(origin) => {
                 if origin.to_str().is_ok_and(|o| {
-                    same_host(o, headers)
+                    same_host(o, host_of(headers, authority))
                         || self
                             .origins
                             .iter()
@@ -128,22 +135,27 @@ impl CsrfGuard {
     }
 }
 
-/// Does `origin` name the same host (and port) as the `Host` header, ignoring the scheme?
-fn same_host(origin: &str, headers: &HeaderMap) -> bool {
+/// The host of a request: the `Host` header, or the URI authority (HTTP/2 sends `:authority` and no `Host`).
+fn host_of<'a>(headers: &'a HeaderMap, authority: Option<&'a str>) -> Option<&'a str> {
+    headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .or(authority)
+}
+
+/// Does `origin` name the same host (and port) as `host`, ignoring the scheme?
+fn same_host(origin: &str, host: Option<&str>) -> bool {
     let Some((_, rest)) = origin.split_once("://") else {
         return false;
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    !authority.is_empty()
-        && headers
-            .get(header::HOST)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|host| host.eq_ignore_ascii_case(authority))
+    !authority.is_empty() && host.is_some_and(|host| host.eq_ignore_ascii_case(authority))
 }
 
 /// The middleware for [`CsrfGuard`]: answers `403 csrf_rejected` ([`ApiError`] body) for a forbidden request.
 pub async fn csrf(State(guard): State<CsrfGuard>, request: Request, next: Next) -> Response {
-    match guard.check(request.method(), request.headers()) {
+    let authority = request.uri().authority().map(Authority::as_str);
+    match guard.check(request.method(), request.headers(), authority) {
         Ok(()) => next.run(request).await,
         Err(why) => {
             tracing::warn!(path = request.uri().path(), why, "csrf_rejected");
@@ -311,13 +323,10 @@ pub async fn allowed_hosts(
     request: Request,
     next: Next,
 ) -> Response {
-    let host = request
-        .headers()
-        .get(header::HOST)
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_owned)
-        .or_else(|| request.uri().authority().map(ToString::to_string))
-        .unwrap_or_default();
+    let authority = request.uri().authority().map(Authority::as_str);
+    let host = host_of(request.headers(), authority)
+        .unwrap_or_default()
+        .to_owned();
     if config.allows(&host) {
         return next.run(request).await;
     }

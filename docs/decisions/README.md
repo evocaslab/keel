@@ -9,3 +9,5 @@ A decision is never edited away: a later one supersedes it and says so.
 
 - [D-261130-prefixed-package-name](D-261130-prefixed-package-name.md): package `evocaslab-keel`, import name `keel`.
 - [D-261223-blob-store](D-261223-blob-store.md): the blob store is a keel feature, S3 behind a second one.
+- [D-261225-idempotency-postgres-store](D-261225-idempotency-postgres-store.md): the handler marks the key in its own
+  transaction (`PostgresStore::done_in`).

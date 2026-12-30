@@ -3,4 +3,4 @@ kind: component
 name: "Backlog item"
 tags: [initial]
 lane: Plan
-description: "One item (`docs/backlog/B-*.md`), worked in its own worktree branch off origin/main."
+description: "One item (tasks live in HQ's backlog), worked in its own worktree branch off origin/main."

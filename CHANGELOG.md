@@ -6,6 +6,61 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-29
+
+### Added
+
+- Feature `overload`: `overload::Overload` and `overload::apply`, a maximum of requests in progress and a request
+  timeout for axum. Over either, the answer is 503 with `Retry-After` in the error body; named paths are exempt; a
+  response keeps its place until its body ends; `refused()` counts refusals. `docs/overload.md` says how to use it.
+
+## [0.10.0] - 2026-12-28
+
+### Added
+
+- The `demo-data` feature provides named fixtures, stable ids and PostgreSQL removal that rolls back
+  when real or other-set counts change in any supplied table.
+
+### Fixed
+
+- OTLP headers: an empty entry in the list (such as a trailing comma) no longer turns the trace export off.
+- `fs::atomic_write` writes a file whose name is close to the 255-byte limit.
+- `FixedWindows::within` never returns a negative wait.
+- `guard::csrf` accepts a same-origin request that carries no `Host` header (HTTP/2 `:authority`).
+- `fs::atomic_write` skips a temp name that is taken instead of failing, and never removes a temp file it did not create.
+- `CloudflareAccess::authenticate_async`: requests that arrive during a key-rotation refetch wait for it instead of
+  being denied.
+- `config::validated_url` refuses an empty host name, a port that is not a number from 0 to 65535, and backslashes.
+
+## [0.9.0] - 2026-12-25
+
+### Added
+
+- `delivery` (feature `delivery`): `delivery::apply` puts compression (gzip, brotli) and a `Cache-Control: no-store`
+  default around an axum router. Routes opt in to more: `revalidate` (`private, no-cache`, an `ETag`, `304`),
+  `immutable` (hashed build files), `shell` (`index.html`), and `secret` (never stored, never compressed).
+  `VersionTag` (made for one `Caller`, an empty id is refused) answers `304` before the work; any other `ETag` of a
+  handler is passed on and never confirmed. Event streams are neither compressed, stored nor buffered. Errors are never stored, requests that
+  another site started are never compressed, and no request fails for its `Accept-Encoding`.
+- Feature `idempotency`: an `Idempotency-Key` layer for axum (`Idempotency`, `apply`, `Caller`), a `Store` trait with a
+  `MemoryStore` bounded in all and per caller, and `assert_twice_is_once` for tests; `docs/idempotency.md` says when to
+  use it. The work runs to its end when its caller leaves (`Idempotency::idle` waits for it at shutdown, `run_max`
+  and `runs_max` bound it). Work that was stopped or answered 5xx is not run again within
+  `MemoryStore::unknown_lifetime` (1 hour), except after 503 or an answer marked `NothingDone`. Each run holds its key by a `Claim`, which a database store can
+  commit together with the work. Answers under `delivery::secret` or `do_not_store` are never stored.
+  (B-261225-idempotency-keys-for-every-app)
+- Feature `idempotency-postgres`: `idempotency::postgres::PostgresStore`, a `Store` that survives a restart and is
+  shared by every instance, with its migration (`SCHEMA`, the table `keel_idempotency_key`) for the app's own
+  runner. `PostgresStore::done_in` marks the key in the transaction of the work. It adds `sqlx` (no TLS feature:
+  the app picks one); an app whose `cargo deny` lists licenses must allow `Zlib` (`foldhash`).
+  (B-261225-idempotency-postgres-store)
+
+## [0.8.0] - 2026-12-24
+
+### Added: logo
+
+- A logo (a letter mark in the family colours), favicon and icon files, built from `brand/brand.yaml`.
+
 ### Added
 
 - Feature `blob`: the `blob::BlobStore` port for uploaded files (put, copy, ranged get, head, delete, list, exists),
@@ -21,6 +76,22 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
   `iss`, `aud`, `exp`, `nbf` against the injected `Clock`) with the team's JWKS, cached and refetched (throttled) on an
   unknown `kid` through `authenticate_async`; an empty `sub` is `IdentityKind::Service` (subject = `common_name`);
   `CloudflareAccessConfig` with empty `aud` / team domain = off. (B-261126-keel-proxy-identity-cloudflare)
+- `http::read_capped` and `http::BodyError`: a response body is read only up to a given size (opt-in: `.bytes()`,
+  `.text()` and `.json()` stay unlimited).
+- `http::ClientConfig::same_origin_redirects`, `https_only` and `streaming(connect, idle)` (no total timeout, for
+  endless streams; an idle limit ends a silent one).
+
+### Changed
+
+- `http::client` follows no redirect. __Migration__: `error_for_status()` accepts a 3xx, so a caller that relied on
+  redirects gets no error but the redirect answer's body; the way out is `ClientConfig::same_origin_redirects()`.
+  A redirect to another scheme, host or port is still returned as the 3xx answer.
+- `proxy_identity::HttpJwks` refuses a key set over 1 MiB.
+
+### Fixed
+
+- `proxy_identity::VerifiedProxyIdentity::matches` folds ASCII case only: a non-ASCII look-alike (U+212A, the Kelvin
+  sign, for `k`) no longer matches. (B-261220-keel-proxy-identity-followups)
 
 ## [0.7.0] - 2026-12-22
 
@@ -174,8 +245,13 @@ the first app add the security headers.
 - `error` and `health` (feature `axum`): `ApiError`, `ErrorBody`, `liveness`, `readiness`.
 - The practices as tests in `tests/practices.rs`.
 
-[Unreleased]: https://github.com/evocaslab/keel/compare/v0.4.0...HEAD
-[0.4.0]: https://github.com/evocaslab/keel/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/evocaslab/keel/releases/tag/v0.3.0
-[0.2.0]: https://github.com/evocaslab/keel/releases/tag/v0.2.0
-[0.1.0]: https://github.com/evocaslab/keel/releases/tag/v0.1.0
+<!-- Versions before 0.5.1 have no tag in this repository, so they have no link. -->
+
+[Unreleased]: https://github.com/evocaslab/keel/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/evocaslab/keel/compare/v0.9.0...v0.10.0
+[0.9.0]: https://github.com/evocaslab/keel/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/evocaslab/keel/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/evocaslab/keel/compare/v0.6.1...v0.7.0
+[0.6.1]: https://github.com/evocaslab/keel/compare/v0.6.0...v0.6.1
+[0.6.0]: https://github.com/evocaslab/keel/compare/v0.5.1...v0.6.0
+[0.5.1]: https://github.com/evocaslab/keel/releases/tag/v0.5.1

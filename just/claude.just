@@ -1,56 +1,43 @@
-# Claude Code Remote Control sessions in tmux, named <machine>-<project>-<slot> (scripts/claude/claude-tmux.sh),
-# and the per-project autostart of the Remote Control server (scripts/claude/claude-rc-autostart.sh).
+# Claude Code sessions are started by HQ, so these core recipe names are n/a stubs here.
 
-# Start Claude session 1 if needed and attach to it
+_cc_na := "n/a: Claude Code sessions are started from HQ, not from this repo"
+
+# n/a: start Claude session 1
 [group('claude')]
 cc-1:
-    scripts/claude/claude-tmux.sh up 1
+    @echo '{{ _cc_na }}'
 
-# Start Claude session 2 if needed and attach to it
+# n/a: start Claude session 2
 [group('claude')]
 cc-2:
-    scripts/claude/claude-tmux.sh up 2
+    @echo '{{ _cc_na }}'
 
-# Start a Claude session for any slot (number or word) if needed and attach; extra args go to claude
+# n/a: start a Claude session for a slot
 [group('claude')]
-[positional-arguments]
-cc-up slot *args:
-    scripts/claude/claude-tmux.sh up "$@"
+cc-up *args:
+    @echo '{{ _cc_na }}'
 
-# Close the Claude session of any slot
+# n/a: close a Claude session
 [group('claude')]
-[positional-arguments]
-cc-down slot:
-    scripts/claude/claude-tmux.sh down "$@"
+cc-down *args:
+    @echo '{{ _cc_na }}'
 
-# List this machine's Claude sessions for this repo
+# n/a: list this repo's Claude sessions
 [group('claude')]
 cc-ls:
-    scripts/claude/claude-tmux.sh ls
+    @echo '{{ _cc_na }}'
 
-# Start the Remote Control server (spawns sessions from claude.ai/code and the mobile app) if needed and attach
+# n/a: start the Remote Control server
 [group('claude')]
-[positional-arguments]
 cc-rc *args:
-    scripts/claude/claude-tmux.sh up rc "$@"
+    @echo '{{ _cc_na }}'
 
-# Close the Remote Control server (an autostart timer brings it back within 5 minutes)
+# n/a: close the Remote Control server
 [group('claude')]
 cc-rc-down:
-    scripts/claude/claude-tmux.sh down rc
+    @echo '{{ _cc_na }}'
 
-# Start this repo's Remote Control server at boot and restore it within 5 minutes (Linux: systemd user timer; macOS: launchd); args go to claude remote-control
+# n/a: autostart the Remote Control server
 [group('claude')]
-[positional-arguments]
 cc-rc-autostart *args:
-    scripts/claude/claude-rc-autostart.sh on "$@"
-
-# Stop autostarting this repo's Remote Control server (the running one stays)
-[group('claude')]
-cc-rc-autostart-off:
-    scripts/claude/claude-rc-autostart.sh off
-
-# List every project's Remote Control autostart on this machine
-[group('claude')]
-cc-rc-autostart-ls:
-    scripts/claude/claude-rc-autostart.sh ls
+    @echo '{{ _cc_na }}'

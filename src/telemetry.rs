@@ -162,7 +162,8 @@ mod otlp {
     /// `name=value,name=value`, values percent-decoded, as the OTLP exporter reads them.
     fn parse_headers(list: &str) -> Result<HashMap<String, String>, &'static str> {
         const BAD: &str = "a header in OTEL_EXPORTER_OTLP_HEADERS (or _TRACES_HEADERS) is not a valid name=value pair";
-        list.split_terminator(',')
+        list.split(',')
+            .filter(|pair| !pair.trim().is_empty())
             .map(|pair| {
                 let (name, value) = pair.split_once('=').ok_or(BAD)?;
                 let (name, value) = (name.trim(), value.trim());
@@ -255,6 +256,16 @@ mod otlp {
         }
 
         #[test]
+        fn empty_pairs_in_the_header_list_are_skipped() {
+            let (_, headers) = parsed(&[
+                ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://o2"),
+                ("OTEL_EXPORTER_OTLP_HEADERS", " , a=b,, "),
+            ]);
+            assert_eq!(headers.len(), 1);
+            assert_eq!(headers["a"], "b");
+        }
+
+        #[test]
         fn the_traces_names_win_and_values_are_percent_decoded() {
             let (endpoint, headers) = parsed(&[
                 ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://general"),
@@ -275,6 +286,7 @@ mod otlp {
         fn a_bad_value_is_refused_without_repeating_it() {
             for (endpoint, headers) in [
                 ("o2:5080", ""),
+                // omma:ignore[rust-secret-literal] made-up value: the test asserts a URL with a password is refused
                 ("http://user:hunter2@o2", ""),
                 ("http://o2", "Basic hunter2"),
                 ("http://o2", "authorization="),

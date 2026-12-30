@@ -1,22 +1,24 @@
 # keel
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/generated/wordmark-dark.svg">
+  <img alt="keel logo" src="brand/generated/wordmark.svg" height="56">
+</picture>
+
 The small mechanisms every Rust web service needs to run well: an injectable clock, graceful shutdown, secrets in
 config, atomic file writes, tracing setup, JSON errors, health routes, CSRF and security-header guards, an HTTP
-client with required timeouts, fixed-window counters and a blob store port for uploaded files. No framework,
-database or schema of its own. Part of [evocaslab](https://github.com/evocaslab).
+client with required timeouts, fixed-window counters and a blob store port for uploaded files. You turn on the
+parts you need as features and plug them into your own [axum](https://github.com/tokio-rs/axum) app.
+Keel requires no framework, database or schema by default. See
+[why, and when not to use it](WHY.md). Part of [evocaslab](https://github.com/evocaslab).
+
+<!-- dossier:readme-badges:start -->
+
+[![CI](https://github.com/evocaslab/keel/actions/workflows/check.yml/badge.svg)](https://github.com/evocaslab/keel/actions/workflows/check.yml) [![Release](https://img.shields.io/github/v/tag/evocaslab/keel?sort=semver&label=release)](https://github.com/evocaslab/keel/tags) [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](https://github.com/evocaslab/keel/blob/HEAD/LICENSE) ![MSRV 1.100](https://img.shields.io/badge/MSRV-1.100-blue)
+
+<!-- dossier:readme-badges:end -->
 
 Status: beta. Releases are tagged, and while the version is `0.x` a minor release may break the API.
-
-## In plain words
-
-Every web service needs the same basic plumbing—like reading passwords safely from config, answering "are you alive?"
-health checks, shutting down cleanly, and returning clear error messages—but copying that setup between projects is
-slow and error-prone. `keel` gives Rust teams those shared backend building blocks in one tested library, including
-helpers for configuration, health routes, error responses, Axum web guards, and HTTP clients. Instead of a full
-framework, you turn on only the pieces your service needs and plug them into your own app. For example, if a check
-fails, `keel`'s readiness route reports which dependency is down without leaking internal error text, and its `Secret`
-wrapper hides sensitive values if they are ever printed to logs. It is built for Rust developers and teams running
-backend web services who want the same safe foundation from day one.
 
 ## Install
 
@@ -24,40 +26,98 @@ From [crates.io](https://crates.io/crates/evocaslab-keel), for versions publishe
 
 ```toml
 [dependencies]
-keel = { version = "0.7.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
+keel = { version = "0.11.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
 ```
 
 Or a git dependency pinned to a tag, never a branch (`Cargo.lock` records the commit):
 
 ```toml
 [dependencies]
-keel = { git = "https://github.com/evocaslab/keel", tag = "v0.7.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
+keel = { git = "https://github.com/evocaslab/keel", tag = "v0.11.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
 ```
 
 From v0.6.0 the package is named `evocaslab-keel` (the import stays `keel`), so the line carries
 `package = "evocaslab-keel"`; up to v0.5.1 it is named `keel`.
 
-Features: `blob` (async-trait, bytes, futures, sha2), `blob-s3` (blob, object_store), `testkit` (blob), `ids` (uuid), `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing), `cloudflare-access` (proxy-identity, client, jsonwebtoken). `config`, `fs` and `window` need none.
+Features: `blob` (async-trait, bytes, futures, sha2), `blob-s3` (blob, object_store), `testkit` (blob), `ids` (uuid), `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing), `cloudflare-access` (proxy-identity, client, jsonwebtoken), `delivery` (axum, sha2, tower-http, tracing), `idempotency` (axum, sha2, tower), `idempotency-postgres` (idempotency, sqlx), `demo-data` (sha2, sqlx), `overload` (axum, http-body, tokio). `config`, `fs` and `window` need none.
 
 ## Use
+
+A service with health routes, security headers, CSRF protection and a clean stop on ctrl-c or SIGTERM. The whole program
+is [examples/service.rs](examples/service.rs); besides keel it needs `axum` and `tokio`.
+
+```rust,ignore
+keel::telemetry::init("info")?;
+
+let app = Router::new()
+    .route("/live", get(|| async { liveness() }))
+    // Ask your own database here; a failed check answers 503 with its name.
+    .route("/ready", get(|| async { readiness(&[Check::new("database", true)]) }))
+    .layer(from_fn_with_state(SecurityHeaders::new(), guard::security_headers))
+    .layer(from_fn_with_state(CsrfGuard::new(), guard::csrf));
+
+let listener = tokio::net::TcpListener::bind("127.0.0.1:8080").await?;
+axum::serve(listener, app).with_graceful_shutdown(keel::shutdown::signal()).await?;
+```
+
+In logic that depends on time, take a `Clock`, so that a test can set it:
+
+```rust
+use keel::clock::{Clock, FixedClock};
+let clock = FixedClock::new(time::OffsetDateTime::UNIX_EPOCH);
+clock.advance(time::Duration::seconds(30));
+assert_eq!(clock.unix_seconds(), 30);
+```
 
 Each web API behaviour the library promises is asserted by a test in `tests/practices.rs`.
 
 | Module | Feature | What |
 | --- | --- | --- |
 | `clock` | always | `Clock` trait, `SystemClock`, settable `FixedClock` (inject it, never call the system time in logic) |
-| `ids` | `ids` | `new_id()` (`UUIDv7`, increasing within a process), `parse_id(text)` (hyphenated form only, version 7 only); an id dates itself and is not a secret. Not in a released version yet |
+| `ids` | `ids` | `new_id()` (`UUIDv7`, increasing within a process), `parse_id(text)` (hyphenated form only, version 7 only); an id dates itself and is not a secret. |
 | `shutdown` | `shutdown` | `signal()` completes on ctrl-c or SIGTERM; `drain(work, limit)` bounds the wait |
 | `telemetry` | `telemetry` | `init(default_filter)` (`RUST_LOG`, journald style without timestamps), `request_id` (safe client id or random), `request_id_from(x_request_id, traceparent)` (valid `X-Request-Id`, else W3C `traceparent` trace-id, else random); feature `otlp`: `init_with_otlp` (span export, below) |
 | `error` | `axum` | `ApiError` answers `{code, detail, fields?, request_id?}`, `with_request_id`, `Retry-After` on 429, a 500 logs its cause and leaks nothing |
+| `delivery` | `delivery` | `apply(router)`: gzip and brotli, and `no-store` unless a route opts in: `revalidate` (`ETag`, `304`), `immutable` (hashed build files), `shell` (`index.html`), `secret` (never stored, never compressed); event streams stay untouched |
+| `demo_data` | `demo-data` | `Registry` of named fixtures, `stable_id` and transactional PostgreSQL `remove` with per-table counts. Use nullable `origin text` (NULL for real rows, set name for demo rows). Pass every affected table, children first. |
+| `idempotency` | `idempotency` | `Idempotency` + `apply`: an `Idempotency-Key` layer, so a repeated unsafe request gets the first answer (422 on another body, 409 while the first runs); the app inserts `Caller`; `Store` trait, bounded `MemoryStore`, `PostgresStore` (feature `idempotency-postgres`), `assert_twice_is_once` for tests; [docs/idempotency.md](docs/idempotency.md) |
+| `overload` | `overload` | `Overload::new(max, timeout)` + `apply`: over the limit 503 with `Retry-After` at once, exempt health paths, `refused()` for a metric; an open stream keeps its place; [docs/overload.md](docs/overload.md) |
 | `health` | `axum` | `liveness()` (no dependency touched), `readiness(&checks)` (503 and the check names, never the failure text) |
 | `config` | always | `Secret<T>` (Debug/Display print `Secret(..)`), `env_or_file(get, name, strict_perms)` (`NAME` or `NAME_FILE`, never both, trimmed), `first_set(get, names)` (deprecated-name fallback, returns the name used), `validated_url` (absolute http(s), no credentials/query/fragment); loaders take a lookup closure, no process env |
 | `fs` | always | `atomic_write(path, bytes, Mode)`: temp file in the same folder (mode at creation), fsync, rename, folder fsync; temp removed on error; a symlink at the target is replaced, not followed |
-| `http` | `client` | `client(&ClientConfig::new(connect, total))` with required timeouts, `keel/<version>` user agent, optional `no_proxy`; returns `Result`; `strip_url(error)` for logs |
+| `http` | `client` | `client(&ClientConfig::new(connect, total))` with required timeouts and no redirects (`same_origin_redirects()` allows them), `https_only`, `streaming(connect, idle)`, `keel/<version>` user agent, optional `no_proxy`; returns `Result`; `read_capped(response, limit)` refuses a longer body; `strip_url(error)` for logs |
 | `guard` | `axum` | `AllowedHosts` + `allowed_hosts` (`Host` allow-list, empty = any, case-insensitive, port compared unless `ignore_port`, 421 `host_not_allowed`), `CsrfGuard` + `csrf` (unsafe methods: Origin host = Host, `Sec-Fetch-Site`, optional required header, `allow_origins` for extra accepted origins behind a Host-rewriting proxy; 403 `csrf_rejected`), `SecurityHeaders` + `security_headers` (nosniff, frame DENY, referrer policy, CSP, optional HSTS; set only if absent) |
 | `blob` | `blob` | `BlobStore` (put, copy, ranged get, head, delete, list, exists), `BlobKey`, `BlobDigest`, `ByteRange`, `capped`, `MemoryStore`, `sweep_staging`; `S3Store` (`blob-s3`), `testkit::contract` (`testkit`), `backup` (manifest export and import), `media` (magic-byte type, image metadata strip). Not in a released version yet |
 | `window` | always | `FixedWindows::new(length, clock)`: `hit(key)` returns the count in the key's window (write the first N, say once that the rest are dropped), `within(key, limit)` refuses a full window with the time left; in memory, keys from a bounded set; not a client throttle |
 | `proxy_identity` | `proxy-identity` | `VerifiedProxyIdentity`, `Verdict::{Absent, Verified, Denied}`, `Provider`, `StripIdentityHeadersLayer` (drops all spoofable identity headers), `ProxyIdentityLayer`, `TailscaleServe` (loopback listener + loopback peer only), `CloudflareAccess` (feature `cloudflare-access`: Access JWT checked against the team JWKS, cached, refetch on unknown `kid` via `authenticate_async`; empty `sub` = `Service`; `CloudflareAccessConfig` empty `aud` = off); `matches()` is exact whole-address lowercase only |
+
+### Ban the raw HTTP constructors (feature `client`)
+
+To make `keel::http::client` the only way to build a client, copy these lines into the app's `clippy.toml`:
+
+```toml
+disallowed-methods = [
+    { path = "reqwest::Client::new", reason = "build the client with keel::http::client (no redirects, timeouts)" },
+    { path = "reqwest::Client::builder", reason = "build the client with keel::http::client (no redirects, timeouts)" },
+    { path = "reqwest::ClientBuilder::new", reason = "build the client with keel::http::client (no redirects, timeouts)" },
+    { path = "reqwest::get", reason = "build the client with keel::http::client (no redirects, timeouts)" },
+    { path = "reqwest::blocking::Client::new", reason = "build the client with keel::http::client (no redirects, timeouts)", allow-invalid = true },
+    { path = "reqwest::blocking::Client::builder", reason = "build the client with keel::http::client (no redirects, timeouts)", allow-invalid = true },
+    { path = "reqwest::blocking::ClientBuilder::new", reason = "build the client with keel::http::client (no redirects, timeouts)", allow-invalid = true },
+    { path = "reqwest::blocking::get", reason = "build the client with keel::http::client (no redirects, timeouts)", allow-invalid = true },
+    { path = "reqwest::Response::bytes", reason = "read the body with keel::http::read_capped (size limit)" },
+    { path = "reqwest::Response::text", reason = "read the body with keel::http::read_capped (size limit)" },
+    { path = "reqwest::Response::text_with_charset", reason = "read the body with keel::http::read_capped (size limit)", allow-invalid = true },
+    { path = "reqwest::Response::json", reason = "read the body with keel::http::read_capped (size limit)", allow-invalid = true },
+]
+```
+
+The size limit is not a client default: without the last four lines `.bytes()`, `.text()` and `.json()` read a body
+of any size.
+
+Run clippy with `-D warnings` so a hit fails. The lint matches exact paths, so it cannot ban the `Default` impls of the
+clients and builders. `allow-invalid` is for apps without reqwest's `blocking` feature; keel has no blocking client, so
+an app that needs one keeps one `#[expect(clippy::disallowed_methods, reason = "..")]` helper.
 
 ### Uploaded files (feature `blob`)
 
@@ -113,19 +173,9 @@ span fields are sent, including the arguments `#[tracing::instrument]` records, 
 A bad endpoint or header is one warning and no export; a collector that is down or refuses is logged by the
 `opentelemetry_sdk` target and never fails the service.
 
-```rust,ignore
-// guards: Router::new().layer(from_fn_with_state(SecurityHeaders::new(), guard::security_headers))
-//     .layer(from_fn_with_state(CsrfGuard::new().require_header("x-requested-with", "app"), guard::csrf));
-```
+### More
 
-```rust
-use keel::clock::{Clock, FixedClock};
-let clock = FixedClock::new(time::OffsetDateTime::UNIX_EPOCH);
-clock.advance(time::Duration::seconds(30));
-assert_eq!(clock.unix_seconds(), 30);
-```
-
-More in `cargo doc --open`. Who uses which module, and why: [docs/use-cases.md](docs/use-cases.md); each goal with
+API: [docs.rs](https://docs.rs/evocaslab-keel) or `cargo doc --open`. Who uses which module, and why: [docs/use-cases.md](docs/use-cases.md); each goal with
 its test: [docs/user-stories.md](docs/user-stories.md); decisions: [docs/decisions/](docs/decisions/README.md).
 
 ## Docs map
@@ -137,6 +187,8 @@ its test: [docs/user-stories.md](docs/user-stories.md); decisions: [docs/decisio
 - [CHANGELOG.md](CHANGELOG.md): changes between versions.
 - [SECURITY.md](SECURITY.md): supported versions and private vulnerability reporting.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute.
+- [docs/brand.md](docs/brand.md): name, tagline and look.
+- [docs/idempotency.md](docs/idempotency.md): when to use an idempotency key, and its limits.
 
 ## Use with AI agents
 
@@ -163,6 +215,9 @@ not a domain: it knows no business concept, and the same word can mean more in a
 | blob, `BlobKey` | bytes under a validated key in an area | a file a user uploaded, with an owner, a name and a type |
 | area (`staging`, `quarantine`, `published`) | a key prefix: arriving, waiting, safe to serve | which checks move a blob on, and who may read it |
 | key (`FixedWindows`) | any hashable value that is counted apart from others | what is being bounded: one kind of event, one record, everything at once |
+| `Origin`, set, key (`demo_data`) | real or named demo data, a group of fixtures and a stable row key within it | set names, fixtures, table order and insert statements |
+| `Caller`, key (`idempotency`) | an opaque text that separates keys; the `Idempotency-Key` header value | who counts as one caller: a user, a tenant and a user, an API client |
+| limit, exempt path (`overload`) | how many requests are in progress at once, and paths never refused | the number (from a load measurement), the timeout, which routes are health routes |
 | window, limit | a stretch of time from a key's first call, and a count in it | how long and how many, chosen per use |
 | `VerifiedProxyIdentity` | a proxy-verified principal (`provider`, `kind`, `subject`, `email`, `name`) | which local account or role it maps to |
 
@@ -184,7 +239,14 @@ A fix needed in the library is a branch here and a new patch release, never a `[
 just setup-all   # tools, hooks (needs rustup; cargo-deny, cargo-semver-checks via `cargo install --locked`)
 just q-fast      # edit loop
 just q-check     # full gate: fmt, clippy -D warnings, doc, tests, cargo-deny, script checks
-just release 0.3.0        # on a clean main with a green gate: tag v0.3.0 (add `push` to push it)
+just release X.Y.Z        # clean main, green gate (local record or CI on this commit): tag vX.Y.Z (`push` pushes)
+```
+
+crates.io shows `README.registry.md`, a generated copy of this file with absolute links to the tag of the current
+version. After a README or version change, rewrite it (the gate's `dossier` hooks fail until then):
+
+```bash
+uvx --from evocaslab-dossier==0.10.0 dossier registry --write
 ```
 
 CI: `.github/workflows/check.yml` runs `just q-check` on every push to `main` and every pull request;
@@ -211,6 +273,7 @@ Generated from `needs.yaml` (`needs render`).
 | `just` (tool) | develop, test, ci, release | required | every command is a recipe |
 | `prek` (tool) | develop, ci | required | runs the gate hooks (.pre-commit-config.yaml) |
 | `cargo` (tool) | develop, test, ci, release | required | builds, lints and tests the crate |
+| `docker` (tool) | develop, test, ci, release | required | the demo-data and PostgresStore tests start a throwaway PostgreSQL (scripts/quality/with-postgres.sh) |
 | `cargo-deny` (tool) | develop, ci | required | the gate checks advisories, licenses and sources (cargo deny check) |
 | `cargo-shear` (tool) | develop, ci | required | the gate fails on an unused dependency (cargo shear) |
 | `cargo-semver-checks` (tool) | develop, release | optional | catches an accidental API break against the last tag |
@@ -221,6 +284,13 @@ Generated from `needs.yaml` (`needs render`).
 | `KEEL_BLOB_S3_ENDPOINT` (env) | test | optional | an S3-compatible server for the blob contract test |
 | `crates.io,static.crates.io,github.com` (network) | develop, test, ci, release | required | the first build fetches crates and the advisory db; releases push a tag |
 <!-- needs:end -->
+
+## How this is built
+
+Most of this code and documentation is written by AI coding agents (Claude Code and others) under the maintainer's
+direction. Changes pass the repository's automated checks before they land: tests, lints, secret and dependency scans.
+Not every line is reviewed by a person. The working rules are in
+[AGENTS.md](AGENTS.md).
 
 ## License
 

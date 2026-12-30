@@ -1,0 +1,43 @@
+# Every hook of .pre-commit-config.yaml with its tier and its effect (HQ practices/gate-tiers.md). HQ's
+# `repos-conformance` `tier-list` check fails on a hook without a line; it only declares, no hook reads it here.
+# The tier is the earliest place the hook runs today (`just q-check` at landing runs most of them again).
+# One line per hook, keyed by its alias or id, in config order:  name: {tier: T0, effect: check}
+#   tier    T0 commit (the default stage); T1 push (`stages: [pre-push]`); T2 landing; T3 after merge;
+#           T4 nightly; manual (`stages: [manual]`).
+#   effect  check          reads and reports; temp files and the tool environment uv or prek builds do not count
+#           changes files  rewrites files of the work tree
+#           writes caches  its own work fetches or builds artifacts: compile, package install, bundle, result cache
+#           publishes      changes something outside the machine
+#   fixer   true: a fix that the gate's fix step applies; its effect is `changes files`.
+hooks:
+  uv-lock: {tier: T0, effect: changes files, fixer: true}
+  check-merge-conflict: {tier: T0, effect: check}
+  trailing-whitespace: {tier: T0, effect: changes files, fixer: true}
+  end-of-file-fixer: {tier: T0, effect: changes files, fixer: true}
+  check-yaml: {tier: T0, effect: check}
+  check-toml: {tier: T0, effect: check}
+  check-json: {tier: T0, effect: check}
+  check-added-large-files: {tier: T0, effect: check}
+  check-executables-have-shebangs: {tier: T0, effect: check}
+  check-shebang-scripts-are-executable: {tier: T0, effect: check}
+  shellcheck: {tier: T0, effect: check}
+  pre-commit-update: {tier: manual, effect: changes files}
+  markdownlint: {tier: T0, effect: check}
+  format-justfile: {tier: T0, effect: changes files, fixer: true}
+  gitleaks: {tier: T0, effect: check}
+  gitleaks-history: {tier: manual, effect: check}
+  ruff-check: {tier: T0, effect: changes files, fixer: true}
+  ruff-format: {tier: T0, effect: changes files, fixer: true}
+  needs-lint: {tier: T0, effect: check}
+  needs-render: {tier: T0, effect: check}
+  backlog: {tier: T0, effect: check}
+  gate-tests: {tier: T0, effect: check}
+  basedpyright: {tier: T1, effect: check}
+  cargo-fmt: {tier: T0, effect: check}
+  cargo-clippy: {tier: T0, effect: writes caches}
+  cargo-doc: {tier: T1, effect: writes caches}
+  cargo-test: {tier: T1, effect: writes caches}
+  cargo-shear: {tier: T1, effect: check}
+  cargo-deny: {tier: T1, effect: writes caches}
+  no-backlog-files: {tier: T0, effect: check}
+  dev-flow: {tier: T0, effect: check}

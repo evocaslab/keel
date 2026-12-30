@@ -8,6 +8,7 @@ use std::sync::Arc;
 use keel::blob::{Area, BlobDigest, BlobKey, ByteRange, resolve_range};
 use keel::clock::{Clock, FixedClock};
 use keel::config::{Secret, env_or_file, first_set, validated_url};
+use keel::delivery::{Caller, VersionTag};
 use keel::guard::AllowedHosts;
 use keel::ids::{Uuid, parse_id};
 use keel::proxy_identity::{IdentityKind, VerifiedProxyIdentity};
@@ -40,6 +41,37 @@ fn lookup(map: HashMap<String, String>) -> impl Fn(&str) -> Option<String> {
 }
 
 proptest! {
+    #[test]
+    fn registry_round_trips_valid_names(name in nasty(20)) {
+        use keel::demo_data::Registry;
+        let set = name.as_str();
+        prop_assert!(Registry::new([(set, 1), (set, 2)]).is_none());
+        let registry = Registry::new([(set, 1)]);
+        prop_assert_eq!(registry.is_some(), !set.trim().is_empty() && !set.contains('\0'));
+        if let Some(registry) = registry {
+            let (origin, value) = registry.get(set).expect("registered");
+            prop_assert_eq!(origin.as_sql(), Some(set));
+            prop_assert_eq!(*value, 1);
+        }
+    }
+
+    #[test]
+    fn demo_ids_preserve_the_set_key_boundary(name in nasty(20), key in nasty(20)) {
+        use keel::demo_data::stable_id;
+        prop_assert_ne!(stable_id(&format!("{name}a"), &key), stable_id(&name, &format!("a{key}")));
+    }
+
+    /// A blank id is no caller, and two ids share a tag only when they are the same.
+    #[test]
+    fn version_tags_keep_callers_apart(one in nasty(6), other in nasty(6), version in any::<u64>()) {
+        let tag = |id| Caller::signed_in(id).map(|caller| VersionTag::new(caller, &[], version));
+        prop_assert_eq!(tag(&one).is_none(), one.trim().is_empty());
+        if let (Some(first), Some(second)) = (tag(&one), tag(&other)) {
+            prop_assert_eq!(first == second, one == other);
+            prop_assert_ne!(first, VersionTag::new(Caller::PUBLIC_SAME_FOR_EVERYONE, &[], version));
+        }
+    }
+
     /// Against a model without any sweeping: one window per key, starting with its first call.
     #[test]
     fn fixed_windows_count_like_one_window_per_key(

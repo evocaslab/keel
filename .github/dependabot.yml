@@ -1,6 +1,6 @@
 # Version updates wait 7 days after a release, like `exclude-newer = "7 days"` in pyproject.toml: a bot value
 # shorter than the lock's opens PRs `uv lock` cannot resolve. Security updates bypass the cooldown.
-# https://github.com/evocaslab/hq/blob/main/practices/supply-chain-security.md
+# https://hq.evocaslab.com/id/P-bsa8a/supply-chain-security
 version: 2
 updates:
   - package-ecosystem: uv
@@ -44,6 +44,10 @@ updates:
     ignore:
       - dependency-name: https://github.com/shellcheck-py/shellcheck-py
         versions: ["<= 0.11.0.1"]
+      # dossier's `archive/superseded/...` tags end in other projects' versions, which Dependabot reads as dossier
+      # releases (10.4.0, 6.0.12.x; PR #70). dossier is 0.x: drop this line when it reaches 1.0.
+      - dependency-name: https://github.com/evocaslab/dossier
+        versions: [">= 1"]
     groups:
       minor-and-patch:
         applies-to: version-updates

@@ -37,12 +37,14 @@ jobs:
 
   release:
     needs: changelog
-    uses: evocaslab/.github/.github/workflows/rust-lib-release.yml@196a2d5ba5a5b7ae1d8f8b051f53c6ddb62bfe02 # main
+    uses: evocaslab/.github/.github/workflows/rust-lib-release.yml@c92339e659a726fb26b7e7d2b3303cabb6c1fed1 # main
     permissions:
       contents: write # the GitHub release
       id-token: write # crates.io trusted publishing (OIDC), used while there is no token secret
     with:
       package: evocaslab-keel
+      # The default command, with the PostgreSQL that the tests of `idempotency-postgres` need.
+      test-command: scripts/quality/with-postgres.sh cargo test --workspace --locked
       environment: crates-io
       # Always hosted, whatever the variable RUNNER says: a public repo never uses a self-hosted runner.
       runs-on: ubuntu-latest

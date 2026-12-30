@@ -4,13 +4,20 @@
 #
 # Usage: scripts/docs/boundaries.sh
 #
-#   reqwest                     src/http.rs (feature `client`)
-#   axum, serde                 src/error.rs, src/guard.rs, src/health.rs (feature `axum`)
-#   tokio                       src/shutdown.rs (feature `shutdown`)
-#   tracing                     src/error.rs, src/guard.rs, src/health.rs, src/telemetry.rs (`axum`, `telemetry`)
+#   reqwest                     src/http.rs (`client`), src/telemetry.rs (`otlp`), cloudflare (`cloudflare-access`)
+#   axum                        src/error.rs, src/guard.rs, src/health.rs (`axum`), proxy_identity (`proxy-identity`),
+#                               src/delivery.rs (`delivery`), idempotency (`idempotency`)
+#   serde                       the three `axum` files, cloudflare (`cloudflare-access`)
+#   tokio                       src/shutdown.rs (`shutdown`), cloudflare (its tests only, a dev-dependency),
+#                               idempotency
+#   tracing                     the `axum` files, src/telemetry.rs (`telemetry`), proxy_identity, delivery, idempotency
 #   tracing_subscriber, getrandom src/telemetry.rs (feature `telemetry`)
+#   "proxy_identity" is src/proxy_identity.rs and src/proxy_identity/cloudflare.rs; "cloudflare" is the latter.
+#   "idempotency" is src/idempotency.rs and src/idempotency/postgres.rs (`idempotency-postgres`).
+#   src/overload.rs (`overload`) also uses axum, tokio, tracing and, alone, http_body.
 #
-# One line per problem, then exit 1; prints "ok: ..." and exits 0 when clean. Run by `dossier check` (boundaries).
+# One line per problem, then exit 1; prints "ok: ..." and exits 0 when clean. Run by the gate (stage `boundaries`)
+# and by `dossier check` (boundaries).
 # No network, no build: text matching over src/, comment lines skipped.
 set -euo pipefail
 
@@ -24,7 +31,7 @@ check() {
     for file in $(grep -rlE "^[^/]*\\b${crate}::" src || true); do
         ok=0
         for allowed in "$@"; do
-            if [[ "${file}" = "${allowed}" ]]; then
+            if [[ "${file}" == "${allowed}" ]]; then
                 ok=1
             fi
         done
@@ -35,13 +42,21 @@ check() {
     done
 }
 
-check reqwest src/http.rs
-check axum src/error.rs src/guard.rs src/health.rs
-check serde src/error.rs src/guard.rs src/health.rs
-check tokio src/shutdown.rs
-check tracing src/error.rs src/guard.rs src/health.rs src/telemetry.rs
+proxy=src/proxy_identity.rs
+cloudflare=src/proxy_identity/cloudflare.rs
+delivery=src/delivery.rs
+idempotency=(src/idempotency.rs src/idempotency/postgres.rs)
+check reqwest src/http.rs src/telemetry.rs "${cloudflare}"
+overload=src/overload.rs
+check axum src/error.rs src/guard.rs src/health.rs "${proxy}" "${cloudflare}" "${delivery}" "${idempotency[@]}" "${overload}"
+check serde src/error.rs src/guard.rs src/health.rs "${cloudflare}"
+check tokio src/shutdown.rs "${cloudflare}" "${idempotency[@]}" "${overload}"
+check tracing src/error.rs src/guard.rs src/health.rs src/telemetry.rs "${proxy}" "${delivery}" "${idempotency[@]}" "${overload}"
+check http_body "${overload}"
 check tracing_subscriber src/telemetry.rs
 check getrandom src/telemetry.rs
+check sqlx src/idempotency/postgres.rs src/demo_data.rs
+check sha2 "${delivery}" "${idempotency[@]}" src/demo_data.rs
 
 if [[ "${problems}" -gt 0 ]]; then
     echo "${problems} boundary problem(s)" >&2

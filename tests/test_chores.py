@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Final
 
 import pytest
-from chores import last_runs
+from chores import Chore, last_runs
 
 _GIT: Final[tuple[str, ...]] = (
     "git",
@@ -63,3 +63,18 @@ def test_the_git_dir_of_a_hook_stays_untouched(tmp_path: Path) -> None:
     )
     assert _git(decoy, "rev-list", "--all", "--count") == "0"
     assert _git(decoy, "config", "core.bare") == "false"
+
+
+@pytest.mark.parametrize(
+    ("when", "expected"),
+    [
+        ("weekly", 7),
+        ("monthly, or after a release", 30),
+        ("after landing, and monthly", 30),
+        ("each session start", None),
+        ("when the monthly report fails", None),
+        ("each release, and weekly checks", None),
+    ],
+)
+def test_interval_days_reads_the_keyword_anywhere(when: str, expected: int | None) -> None:
+    assert Chore(chore_id="x", name="x", when=when).interval_days == expected

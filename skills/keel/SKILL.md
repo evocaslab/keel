@@ -1,6 +1,6 @@
 ---
 name: keel
-description: Use the keel Rust library (clock, config secrets, atomic file writes, graceful shutdown, tracing init, JSON error body, health routes, host and CSRF guards, HTTP client with timeouts, fixed-window counters) in a Rust web service. Use when a Cargo.toml depends on keel, or when you add time, config, shutdown, logging, errors, health checks, request guards, write limits or an HTTP client to a service that could use it.
+description: Use the keel Rust library (clock, config secrets, atomic file writes, graceful shutdown, tracing init, JSON error body, health routes, host and CSRF guards, HTTP client with timeouts, fixed-window counters) in a Rust web service. Use when a Cargo.toml depends on keel, or when you add time, config, shutdown, logging, errors, health checks, request guards, write limits, idempotency keys or an HTTP client to a service that could use it.
 license: MIT OR Apache-2.0
 ---
 
@@ -23,7 +23,7 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
    never a branch: `keel = { git = "https://github.com/evocaslab/keel", tag = "vX.Y.Z", package = "evocaslab-keel" }`
    (the package is `evocaslab-keel` after v0.5.1, the import stays `keel`).
    Features: `shutdown` (tokio), `telemetry` (tracing), `axum` (error, health, guard), `client` (reqwest),
-   `proxy-identity` (axum, tower, tracing), `blob` (`blob-s3` for S3); `clock`, `config`, `fs` and `window` need none.
+   `proxy-identity` (axum, tower, tracing), `blob` (`blob-s3` for S3), `idempotency` (axum, sha2, tokio, tower); `clock`, `config`, `fs` and `window` need none.
 2. Pick the module:
    - time: take a `&dyn keel::clock::Clock` (or a generic) and pass `SystemClock` in `main`, `FixedClock` in tests;
    - config: `config::env_or_file(get, "NAME", strict_perms)` returns a `Secret`; `validated_url` for a base URL;
@@ -36,12 +36,17 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
    - errors: return `error::ApiError` from handlers (`{code, detail, fields}`); a 500 logs its cause and leaks nothing;
    - health: `health::liveness()` touches no dependency; `health::readiness(&checks)` returns 503 with check names only;
    - guards: layer `guard::allowed_hosts`, `guard::csrf` and `guard::security_headers` with their config structs;
-   - HTTP: `http::client(&ClientConfig::new(connect, total))`; log errors through `http::strip_url`;
+   - HTTP: `http::client(&ClientConfig::new(connect, total))`; read bodies through `http::read_capped` (no redirects unless
+     `same_origin_redirects()`); log errors through `http::strip_url`;
    - write limits: `window::FixedWindows::new(length, clock)` bounds what unauthenticated traffic writes (`hit` for
      "record the first N", `within` for a refusal with the time left); it is not a per-client throttle.
    - uploaded files: `blob::BlobStore` (`MemoryStore` in tests, `S3Store` with `blob-s3`), keys from
      `BlobKey::new(area, id)` and `BlobKey::published(digest)`, bodies capped with `blob::capped`; type from magic
      bytes with `blob::media::sniff`, images cleaned with `strip_image_metadata`, backups with `blob::backup`;
+   - repeated POSTs: layer `idempotency::apply` with `Idempotency::new(MemoryStore)`, insert `Caller` in the auth
+     layer (delivery, CSRF, auth, idempotency, handler from the outside in), mark secret answers with
+     `delivery::secret`, `drain(keys.idle(), limit)` at shutdown, answer 503 (or add
+     `Extension(NothingDone)`) only when nothing was committed, any other 5xx keeps the key, test routes with `assert_twice_is_once`; prefer a unique constraint where one fits;
    - proxy identity: `proxy_identity::ProxyIdentityLayer` / `StripIdentityHeadersLayer` with `TailscaleServe` strips
      every spoofable identity header and verifies proxy-terminated identity only from a loopback peer on a loopback
      listener.

@@ -4,6 +4,7 @@
 | --- | --- |
 | [backlog/](backlog/README.md) | where open work is tracked |
 | [CHORES.md](CHORES.md) | recurring work: git cleanup, backlog review, upgrades (`just docs-chores`) |
+| [idempotency.md](idempotency.md) | when to use an `Idempotency-Key`, and what the in-memory store does not protect from |
 | [runbook.md](runbook.md) | how to run, check and restart a service (stub) |
 | [incidents/](incidents/README.md) | post-incident notes |
 | [changelog/](changelog/README.md) | what landed, one file per landed branch |
