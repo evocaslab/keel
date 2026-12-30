@@ -217,7 +217,7 @@ crates.io shows `README.registry.md`, a generated copy of this file with absolut
 version. After a README or version change, rewrite it (the gate's `dossier` hooks fail until then):
 
 ```bash
-uvx --from evocaslab-dossier==0.9.0 dossier registry --write
+uvx --from evocaslab-dossier==0.10.0 dossier registry --write
 ```
 
 CI: `.github/workflows/check.yml` runs `just q-check` on every push to `main` and every pull request;
