@@ -47,6 +47,8 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
    - proxy identity: `proxy_identity::ProxyIdentityLayer` / `StripIdentityHeadersLayer` with `TailscaleServe` strips
      every spoofable identity header and verifies proxy-terminated identity only from a loopback peer on a loopback
      listener.
+   - panics: `catch_panic::apply` (feature `catch-panic`); layer test: `baseline::Baseline::new(max_body,
+     timeout).assert(layers)` (feature `baseline-test`, dev-dependencies) on the function that adds the service's layers.
 3. Run the service's own gate. To upgrade, change the tag, run `cargo update -p evocaslab-keel` and read `CHANGELOG.md`
    between the two tags, the Migration lines first.
 

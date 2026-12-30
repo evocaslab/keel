@@ -6,6 +6,13 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+### Added
+
+- Feature `catch-panic`: `catch_panic::apply`, a panicking handler answers 500 `internal` in the error body instead of
+  dropping the connection; the panic message goes to the log only.
+- Feature `baseline-test` (for dev-dependencies): `baseline::Baseline` puts probe routes inside a service's real layer
+  stack and checks the panic answer, the body limit (413), the request timeout and `x-request-id` on every answer.
+
 ## [0.11.0] - 2026-12-29
 
 ### Added

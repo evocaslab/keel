@@ -18,10 +18,16 @@
 //! | [`window`] | always | `FixedWindows`, counts per key in fixed time windows |
 //! | [`ids`] | `ids` | sortable `UUIDv7` ids: one generator, one parser |
 //! | `overload` | `overload` | a maximum of requests in progress and a request timeout; refuses at once with 503 and `Retry-After` |
+//! | `catch_panic` | `catch-panic` | a panicking handler answers 500 in the error body |
+//! | `baseline` | `baseline-test` | a test helper: panic, body limit, timeout and request id of a service's layer stack |
 //!
 //! Each practice of the org's `web-api` and `observability-and-incidents` pages is a test in `tests/practices.rs`.
 #![deny(missing_docs)]
 
+#[cfg(feature = "baseline-test")]
+pub mod baseline;
+#[cfg(feature = "catch-panic")]
+pub mod catch_panic;
 pub mod clock;
 pub mod config;
 #[cfg(feature = "delivery")]
