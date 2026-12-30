@@ -185,101 +185,69 @@ impl Baseline {
             );
         let app = stack(probes);
 
-        let mut found = Vec::new();
-        let mut without_id = Vec::new();
-        let mut note_id = |name: &'static str, answer: &Answer| {
-            if !answer.headers.contains_key("x-request-id") {
-                without_id.push(format!("{name} ({})", answer.status));
-            }
-        };
-
-        match self
+        let accepted = self
             .send(&app, Method::POST, BODY_PATH, self.max_body)
-            .await
-        {
-            Ok(answer) if answer.status == StatusCode::OK => note_id("accepted body", &answer),
-            other => {
-                return vec![Violation::new(
-                    Rule::Probe,
-                    format!(
-                        "a body of exactly {} bytes {}, expected 200: the stack's limit is lower than stated, or a \
-                         layer refuses the probe (add what it needs with `Baseline::header`)",
-                        self.max_body,
-                        describe(&other)
-                    ),
-                )];
-            }
+            .await;
+        if !matches!(&accepted, Ok(answer) if answer.status == StatusCode::OK) {
+            return vec![self.probe_violation(&accepted)];
         }
-
-        match self.send(&app, Method::GET, PANIC_PATH, 0).await {
-            Ok(answer) => {
-                note_id("panic", &answer);
-                if let Some(problem) = panic_problem(&answer) {
-                    found.push(Violation::new(Rule::Panic, problem));
-                }
-            }
-            lost @ Err(_) => found.push(Violation::new(
-                Rule::Panic,
-                format!("the panicking handler {}", describe(&lost)),
-            )),
-        }
-
+        let panicked = self.send(&app, Method::GET, PANIC_PATH, 0).await;
         let over = self.max_body.saturating_add(1);
-        match self.send(&app, Method::POST, BODY_PATH, over).await {
-            Ok(answer) => {
-                note_id("oversized body", &answer);
-                if answer.status != StatusCode::PAYLOAD_TOO_LARGE {
-                    found.push(Violation::new(
-                        Rule::BodyLimit,
-                        format!("a body of {over} bytes answered {}, not 413", answer.status),
-                    ));
-                }
-            }
-            lost @ Err(_) => found.push(Violation::new(
-                Rule::BodyLimit,
-                format!("a body of {over} bytes {}", describe(&lost)),
-            )),
-        }
+        let oversized = self.send(&app, Method::POST, BODY_PATH, over).await;
+        let slow = self.send(&app, Method::GET, SLOW_PATH, 0).await;
+        let unknown = self.send(&app, Method::GET, UNKNOWN_PATH, 0).await;
 
-        match self.send(&app, Method::GET, SLOW_PATH, 0).await {
-            Ok(answer) => {
-                note_id("slow handler", &answer);
-                let cut_off = matches!(
-                    answer.status,
-                    StatusCode::REQUEST_TIMEOUT
-                        | StatusCode::SERVICE_UNAVAILABLE
-                        | StatusCode::GATEWAY_TIMEOUT
-                );
-                if !cut_off || !entered.load(Ordering::Relaxed) {
-                    found.push(Violation::new(
-                        Rule::Timeout,
-                        format!(
-                            "the slow handler was not run and cut off: the answer was {}",
-                            answer.status
-                        ),
-                    ));
-                }
-            }
-            lost @ Err(_) => found.push(Violation::new(
+        let mut found: Vec<Violation> = [
+            panic_violation(&panicked),
+            body_violation(&oversized, over),
+            self.timeout_violation(&slow, entered.load(Ordering::Relaxed)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        found.extend(request_id_violation(&[
+            ("accepted body", &accepted),
+            ("panic", &panicked),
+            ("oversized body", &oversized),
+            ("slow handler", &slow),
+            ("unknown path", &unknown),
+        ]));
+        found
+    }
+
+    fn probe_violation(&self, accepted: &Result<Answer, Lost>) -> Violation {
+        Violation::new(
+            Rule::Probe,
+            format!(
+                "a body of exactly {} bytes {}, expected 200: the stack's limit is lower than stated, or a layer \
+                 refuses the probe (add what it needs with `Baseline::header`)",
+                self.max_body,
+                describe(accepted)
+            ),
+        )
+    }
+
+    /// `entered` says that the slow handler ran: a refusal in front of it is not a cut-off.
+    fn timeout_violation(&self, slow: &Result<Answer, Lost>, entered: bool) -> Option<Violation> {
+        let cut_off = matches!(
+            slow,
+            Ok(answer) if matches!(
+                answer.status,
+                StatusCode::REQUEST_TIMEOUT
+                    | StatusCode::SERVICE_UNAVAILABLE
+                    | StatusCode::GATEWAY_TIMEOUT
+            )
+        );
+        (!cut_off || !entered).then(|| {
+            Violation::new(
                 Rule::Timeout,
                 format!(
-                    "the slow handler {} within {:?}",
-                    describe(&lost),
+                    "the slow handler {} within {:?}, expected to run and be cut off",
+                    describe(slow),
                     self.timeout
                 ),
-            )),
-        }
-
-        if let Ok(answer) = self.send(&app, Method::GET, UNKNOWN_PATH, 0).await {
-            note_id("unknown path", &answer);
-        }
-        if !without_id.is_empty() {
-            found.push(Violation::new(
-                Rule::RequestId,
-                format!("no x-request-id on: {}", without_id.join(", ")),
-            ));
-        }
-        found
+            )
+        })
     }
 
     /// One request with `length` body bytes, in its own task so that a panic that gets through is seen.
@@ -344,6 +312,42 @@ fn describe(outcome: &Result<Answer, Lost>) -> String {
         }
         Err(Lost::Hung) => "got no answer".to_owned(),
     }
+}
+
+fn panic_violation(outcome: &Result<Answer, Lost>) -> Option<Violation> {
+    let problem = match outcome {
+        Ok(answer) => panic_problem(answer)?,
+        Err(_) => format!("the panicking handler {}", describe(outcome)),
+    };
+    Some(Violation::new(Rule::Panic, problem))
+}
+
+fn body_violation(outcome: &Result<Answer, Lost>, over: usize) -> Option<Violation> {
+    let refused = matches!(outcome, Ok(answer) if answer.status == StatusCode::PAYLOAD_TOO_LARGE);
+    (!refused).then(|| {
+        Violation::new(
+            Rule::BodyLimit,
+            format!("a body of {over} bytes {}, expected 413", describe(outcome)),
+        )
+    })
+}
+
+/// Probes without an answer are already reported by their own rule.
+fn request_id_violation(outcomes: &[(&str, &Result<Answer, Lost>)]) -> Option<Violation> {
+    let without: Vec<String> = outcomes
+        .iter()
+        .filter_map(|(name, outcome)| {
+            let answer = outcome.as_ref().ok()?;
+            (!answer.headers.contains_key("x-request-id"))
+                .then(|| format!("{name} ({})", answer.status))
+        })
+        .collect();
+    (!without.is_empty()).then(|| {
+        Violation::new(
+            Rule::RequestId,
+            format!("no x-request-id on: {}", without.join(", ")),
+        )
+    })
 }
 
 fn panic_problem(answer: &Answer) -> Option<String> {
