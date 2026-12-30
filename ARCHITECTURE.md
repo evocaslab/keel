@@ -1,6 +1,6 @@
 # Architecture
 
-Reviewed against the code on 2026-12-29.
+Reviewed against the code on 2026-12-30.
 
 keel is a Rust library (a crate, delivered as a git tag and, once the release workflow's publish job is switched on,
 as `evocaslab-keel` on crates.io) with the basics every evocaslab web
@@ -46,7 +46,7 @@ parts inside it, with the cargo feature each needs (`Cargo.toml`, `[features]`).
 ```mermaid
 flowchart TB
     accTitle: Containers
-    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config, fs and window. Feature-gated modules are ids, shutdown, telemetry, the axum group of error, health and guard, delivery, the http client, proxy_identity, demo_data, idempotency with its in-memory and PostgreSQL stores, and overload.
+    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config, fs and window. Feature-gated modules are ids, shutdown, telemetry, the axum group of error, health and guard, delivery, the http client, proxy_identity, demo_data, idempotency with its in-memory and PostgreSQL stores, overload, catch_panic and the baseline test helper.
     subgraph proc["Service process"]
         code["Service code [Rust, owns the domain]"]
         subgraph core["keel always on"]
@@ -60,6 +60,8 @@ flowchart TB
             idem["idempotency [layer, MemoryStore, PostgresStore]"]
             demo["demo_data [feature demo-data]"]
             overloadmod["overload [feature overload]"]
+            panicmod["catch_panic [feature catch-panic]"]
+            baselinemod["baseline [feature baseline-test, tests only]"]
             shutdown["shutdown [feature shutdown]"]
             telemetry["telemetry [features telemetry, otlp]"]
             axumgrp["error, health, guard [feature axum]"]
@@ -85,7 +87,7 @@ flowchart TB
     classDef store fill:#E0ECE0,stroke:#2E7D32,stroke-width:2px,color:#1B1F24
     classDef trigger fill:#F1E7D9,stroke:#A35F00,stroke-width:2px,color:#1B1F24
     classDef external fill:#E9E9E9,stroke:#6E6E6E,stroke-width:2px,color:#1B1F24,stroke-dasharray:5 3
-    class code,clock,config,fsmod,winmod,idsmod,idem,demo,shutdown,telemetry,axumgrp,deliverymod,httpc,proxyid,overloadmod,blobmod service
+    class code,clock,config,fsmod,winmod,idsmod,idem,demo,shutdown,telemetry,axumgrp,deliverymod,httpc,proxyid,overloadmod,panicmod,baselinemod,blobmod service
     class pm trigger
     class user person
     class up,sink,otel external
@@ -101,7 +103,9 @@ rustls), `serde`, `serde_json`; `blob` pulls `async-trait`, `bytes`, `futures-co
 `blob-s3` implies `blob` and pulls `object_store` (`aws`); `testkit` implies `blob` and pulls nothing. The one outbound
 call of `cloudflare-access` is the team's JWKS URL
 (`https://<team domain>/cdn-cgi/access/certs`), cached, refetched on an unknown `kid`. No feature is on by default.
-`overload` implies `axum` and pulls `http-body` and `tokio`. Always available: `time` only.
+`overload` implies `axum` and pulls `http-body` and `tokio`. `catch-panic` implies `axum` and pulls `tower-http`
+(`catch-panic`); `baseline-test` implies `axum` and pulls `serde_json`, `tokio` (with `test-util`) and `tower`.
+Always available: `time` only.
 
 ## Codemap
 
@@ -127,6 +131,9 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
   `done_in`, `purge`. Owns the table `keel_idempotency_key`; the app applies the migration and passes the pool.
 - `src/overload.rs` (`overload`): `Overload` and `apply`, the in-flight limit and request timeout; holds the places and
   the refusal count in memory. Builds on `error::ApiError`; knows no route but the exempt paths the caller names.
+- `src/catch_panic.rs` (`catch-panic`): `apply`, tower-http's `CatchPanicLayer` answering through `error::ApiError`.
+- `src/baseline.rs` (`baseline-test`): `Baseline`, `Violation`, `Rule`: probe routes inside a service's own layer stack,
+  run on tokio's paused clock. Knows the error body and `x-request-id`, not which layers hold a rule.
 - `src/ids.rs` (`ids`): `new_id`, `parse_id`, `IdError`. `UUIDv7` only; knows no entity or table.
 - `src/shutdown.rs` (`shutdown`): `signal()` (ctrl-c, SIGTERM) and `drain()`. Knows `tokio`; not the server.
 - `src/telemetry.rs` (`telemetry`): `init`, `filter`, `Style`, request ids, and with `otlp` `init_with_otlp` and
