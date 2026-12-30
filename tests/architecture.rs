@@ -79,6 +79,8 @@ fn features_gate_the_optional_modules() {
     let lib = code_lines("lib.rs").join("\n");
     for (feature, module) in [
         ("axum", "error"),
+        ("baseline-test", "baseline"),
+        ("catch-panic", "catch_panic"),
         ("axum", "guard"),
         ("axum", "health"),
         ("client", "http"),

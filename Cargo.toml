@@ -56,6 +56,10 @@ idempotency = ["axum", "axum/original-uri", "dep:sha2", "dep:tokio", "tokio/sync
 idempotency-postgres = ["idempotency", "dep:sqlx"]
 # `overload`: the in-flight limit and request timeout layer; pulls in `axum` (feature `axum`, for the error body), `http-body`, `tokio`.
 overload = ["axum", "dep:http-body", "dep:tokio", "tokio/sync", "tokio/time"]
+# `catch-panic`: a panicking handler answers 500 in the error body; pulls in `axum` (feature `axum`), `tower-http` (`catch-panic`).
+catch-panic = ["axum", "dep:tower-http", "tower-http/catch-panic"]
+# `baseline-test`: the test helper for a service's layer stack, for dev-dependencies; pulls in `axum` (feature `axum`), `serde_json`, `tokio` (with `test-util`), `tower`.
+baseline-test = ["axum", "dep:serde_json", "dep:tokio", "tokio/rt", "tokio/time", "tokio/test-util", "dep:tower", "tower/util"]
 
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["json"], optional = true }
@@ -81,7 +85,7 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 uuid = { version = "1.29", default-features = false, features = ["std", "v7"], optional = true }
 
 [dev-dependencies]
-keel = { path = ".", package = "evocaslab-keel", features = ["demo-data", "ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access", "delivery", "idempotency", "idempotency-postgres", "overload"] }
+keel = { path = ".", package = "evocaslab-keel", features = ["demo-data", "ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access", "delivery", "idempotency", "idempotency-postgres", "overload", "catch-panic", "baseline-test"] }
 axum = { version = "0.8.9", default-features = false, features = ["json", "tokio", "http1"] }
 tokio = { version = "1", features = ["full", "test-util"] }
 tower = { version = "0.5", features = ["util"] }
