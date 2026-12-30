@@ -6,6 +6,8 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-30
+
 ### Added
 
 - Feature `catch-panic`: `catch_panic::apply`, a panicking handler answers 500 `internal` in the error body instead of

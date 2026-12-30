@@ -25,14 +25,14 @@ From [crates.io](https://crates.io/crates/evocaslab-keel), for versions publishe
 
 ```toml
 [dependencies]
-keel = { version = "0.11.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
+keel = { version = "0.12.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
 ```
 
 Or a git dependency pinned to a tag, never a branch (`Cargo.lock` records the commit):
 
 ```toml
 [dependencies]
-keel = { git = "https://github.com/evocaslab/keel", tag = "v0.11.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
+keel = { git = "https://github.com/evocaslab/keel", tag = "v0.12.0", package = "evocaslab-keel", features = ["shutdown", "telemetry", "axum", "client"] }
 ```
 
 From v0.6.0 the package is named `evocaslab-keel` (the import stays `keel`), so the line carries
@@ -97,7 +97,7 @@ Keep the layers in one function that `main` and a test both call, and turn the f
 
 ```toml
 [dev-dependencies]
-keel = { version = "0.11.0", package = "evocaslab-keel", features = ["baseline-test"] }
+keel = { version = "0.12.0", package = "evocaslab-keel", features = ["baseline-test"] }
 ```
 
 ```rust,ignore
@@ -112,7 +112,7 @@ The helper adds probe routes under `/_keel_baseline/` inside `layers` and fails 
 the error body, a body over the limit does not answer 413, a handler that never answers is not cut off in time (408,
 503 or 504), or an answer has no `x-request-id`. A stack that refuses a request without `Host`, `Origin` or a token
 gets it from `.header(name, value)`. The clock is paused, so a layer that waits for real I/O needs a test state.
-`baseline` is in the releases after 0.11.0.
+`baseline` is in the releases from 0.12.0.
 
 ### Ban the raw HTTP constructors (feature `client`)
 
