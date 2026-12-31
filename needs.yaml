@@ -42,5 +42,5 @@ needs:
   - {kind: env, names: [KEEL_BLOB_S3_ENDPOINT], contexts: [test], level: optional,
      fallback: "the S3 store test says SKIPPED and passes", why: "an S3-compatible server for the blob contract test",
      check: env, fix: "see the head of tests/blob.rs"}
-  - {kind: network, hosts: [crates.io,static.crates.io, github.com], contexts: [develop, test, ci, release],
+  - {kind: network, hosts: [crates.io, static.crates.io, github.com], contexts: [develop, test, ci, release],
      level: required, why: "the first build fetches crates and the advisory db; releases push a tag", check: none}
