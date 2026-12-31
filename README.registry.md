@@ -233,7 +233,7 @@ A fix needed in the library is a branch here and a new patch release, never a `[
 ## Develop
 
 ```bash
-just setup-all   # tools, hooks (needs rustup; cargo-deny, cargo-semver-checks via `cargo install --locked`)
+just setup-all   # tools, hooks (needs rustup; cargo-deny, cargo-shear, and optionally cargo-semver-checks via `cargo install --locked`)
 just q-fast      # edit loop
 just q-check     # full gate: fmt, clippy -D warnings, doc, tests, cargo-deny, script checks
 just release X.Y.Z        # clean main, green gate (local record or CI on this commit): tag vX.Y.Z (`push` pushes)
