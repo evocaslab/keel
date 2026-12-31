@@ -9,8 +9,9 @@
 The small mechanisms every Rust web service needs to run well: an injectable clock, graceful shutdown, secrets in
 config, atomic file writes, tracing setup, JSON errors, health routes, CSRF and security-header guards, an HTTP
 client with required timeouts, and fixed-window counters. You turn on the parts you need as features and plug them into
-your own [axum](https://github.com/tokio-rs/axum) app. No framework, storage or schema of its own:
-[why, and when not to use it](https://github.com/evocaslab/keel/blob/v0.12.0/WHY.md). Part of [evocaslab](https://github.com/evocaslab).
+your own [axum](https://github.com/tokio-rs/axum) app. No framework or storage of its own; only the opt-in
+`idempotency-postgres` feature brings a table: [why, and when not to use it](https://github.com/evocaslab/keel/blob/v0.12.0/WHY.md). Part of
+[evocaslab](https://github.com/evocaslab).
 
 <!-- dossier:readme-badges:start -->
 
