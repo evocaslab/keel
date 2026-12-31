@@ -6,6 +6,23 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-30
+
+### Added
+
+- Feature `catch-panic`: `catch_panic::apply`, a panicking handler answers 500 `internal` in the error body instead of
+  dropping the connection; the panic message goes to the log only.
+- Feature `baseline-test` (for dev-dependencies): `baseline::Baseline` puts probe routes inside a service's real layer
+  stack and checks the panic answer, the body limit (413), the request timeout and `x-request-id` on every answer.
+
+## [0.11.0] - 2026-12-29
+
+### Added
+
+- Feature `overload`: `overload::Overload` and `overload::apply`, a maximum of requests in progress and a request
+  timeout for axum. Over either, the answer is 503 with `Retry-After` in the error body; named paths are exempt; a
+  response keeps its place until its body ends; `refused()` counts refusals. `docs/overload.md` says how to use it.
+
 ## [0.10.0] - 2026-12-28
 
 ### Added

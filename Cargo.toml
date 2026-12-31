@@ -2,7 +2,7 @@
 # Package name with the umbrella prefix, import name `keel` (the org's naming-and-rebrand practice, rules 2-4):
 # consumers write `keel = { git = "...", tag = "...", package = "evocaslab-keel" }` and keep `use keel::...`.
 name = "evocaslab-keel"
-version = "0.10.0"
+version = "0.12.0"
 edition = "2024"
 # MSRV = the pinned toolchain's minor (rust-toolchain.toml; the org's rust-service practice): consumers build on the
 # same toolchain. Raising it is a breaking change, note it in CHANGELOG.md.
@@ -54,10 +54,18 @@ cloudflare-access = ["proxy-identity", "client", "dep:jsonwebtoken", "dep:serde"
 idempotency = ["axum", "axum/original-uri", "dep:sha2", "dep:tokio", "tokio/sync", "dep:tower", "tower/util"]
 # `idempotency-postgres` (implies `idempotency`): `PostgresStore` and its migration; pulls in `sqlx` (tokio, PostgreSQL, no TLS: the app picks it).
 idempotency-postgres = ["idempotency", "dep:sqlx"]
+# `overload`: the in-flight limit and request timeout layer; pulls in `axum` (feature `axum`, for the error body), `http-body`, `tokio`.
+overload = ["axum", "dep:http-body", "dep:tokio", "tokio/sync", "tokio/time"]
+# `catch-panic`: a panicking handler answers 500 in the error body; pulls in `axum` (feature `axum`), `tower-http` (`catch-panic`).
+catch-panic = ["axum", "dep:tower-http", "tower-http/catch-panic"]
+# `baseline-test`: the test helper for a service's layer stack, for dev-dependencies; pulls in `axum` (feature `axum`), `serde_json`, `tokio` (with `test-util`), `tower`.
+baseline-test = ["axum", "dep:serde_json", "dep:tokio", "tokio/rt", "tokio/time", "tokio/test-util", "dep:tower", "tower/util"]
 
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["json"], optional = true }
 getrandom = { version = "0.4.3", optional = true }
+# The body trait's frame types, which axum does not re-export; already in axum's tree.
+http-body = { version = "1", optional = true }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs"], optional = true }
 opentelemetry = { version = "0.33", default-features = false, features = ["trace"], optional = true }
 opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["http-proto", "reqwest-blocking-client", "trace"], optional = true }
@@ -77,9 +85,9 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 uuid = { version = "1.29", default-features = false, features = ["std", "v7"], optional = true }
 
 [dev-dependencies]
-keel = { path = ".", package = "evocaslab-keel", features = ["demo-data", "ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access", "delivery", "idempotency", "idempotency-postgres"] }
+keel = { path = ".", package = "evocaslab-keel", features = ["demo-data", "ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access", "delivery", "idempotency", "idempotency-postgres", "overload", "catch-panic", "baseline-test"] }
 axum = { version = "0.8.9", default-features = false, features = ["json", "tokio", "http1"] }
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["full", "test-util"] }
 tower = { version = "0.5", features = ["util"] }
 # The file services that `delivery` is used with, and a stream for its event-stream test.
 tower-http = { version = "0.7.1", default-features = false, features = ["fs"] }

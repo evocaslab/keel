@@ -14,6 +14,8 @@
 #   tracing_subscriber, getrandom src/telemetry.rs (feature `telemetry`)
 #   "proxy_identity" is src/proxy_identity.rs and src/proxy_identity/cloudflare.rs; "cloudflare" is the latter.
 #   "idempotency" is src/idempotency.rs and src/idempotency/postgres.rs (`idempotency-postgres`).
+#   src/overload.rs (`overload`) also uses axum, tokio, tracing and, alone, http_body.
+#   src/catch_panic.rs (`catch-panic`) uses axum; src/baseline.rs (`baseline-test`) uses axum, tokio and serde_json.
 #
 # One line per problem, then exit 1; prints "ok: ..." and exits 0 when clean. Run by the gate (stage `boundaries`)
 # and by `dossier check` (boundaries).
@@ -30,7 +32,7 @@ check() {
     for file in $(grep -rlE "^[^/]*\\b${crate}::" src || true); do
         ok=0
         for allowed in "$@"; do
-            if [[ "${file}" = "${allowed}" ]]; then
+            if [[ "${file}" == "${allowed}" ]]; then
                 ok=1
             fi
         done
@@ -46,10 +48,12 @@ cloudflare=src/proxy_identity/cloudflare.rs
 delivery=src/delivery.rs
 idempotency=(src/idempotency.rs src/idempotency/postgres.rs)
 check reqwest src/http.rs src/telemetry.rs "${cloudflare}"
-check axum src/error.rs src/guard.rs src/health.rs "${proxy}" "${cloudflare}" "${delivery}" "${idempotency[@]}"
+overload=src/overload.rs
+check axum src/error.rs src/guard.rs src/health.rs "${proxy}" "${cloudflare}" "${delivery}" "${idempotency[@]}" "${overload}" src/catch_panic.rs src/baseline.rs
 check serde src/error.rs src/guard.rs src/health.rs "${cloudflare}"
-check tokio src/shutdown.rs "${cloudflare}" "${idempotency[@]}"
-check tracing src/error.rs src/guard.rs src/health.rs src/telemetry.rs "${proxy}" "${delivery}" "${idempotency[@]}"
+check tokio src/shutdown.rs "${cloudflare}" "${idempotency[@]}" "${overload}" src/baseline.rs
+check tracing src/error.rs src/guard.rs src/health.rs src/telemetry.rs "${proxy}" "${delivery}" "${idempotency[@]}" "${overload}"
+check http_body "${overload}"
 check tracing_subscriber src/telemetry.rs
 check getrandom src/telemetry.rs
 check sqlx src/idempotency/postgres.rs src/demo_data.rs

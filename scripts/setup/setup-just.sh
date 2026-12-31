@@ -34,7 +34,7 @@ detect_shell() {
 
 case "${1:-}" in
     -h | --help) usage ;;
-    "") shell_name="$(detect_shell)" ;;
+    "") shell_name="$(set -e; detect_shell)" ;;
     *) shell_name="$1" ;;
 esac
 
