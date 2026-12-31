@@ -8,9 +8,9 @@
 
 The small mechanisms every Rust web service needs to run well: an injectable clock, graceful shutdown, secrets in
 config, atomic file writes, tracing setup, JSON errors, health routes, CSRF and security-header guards, an HTTP
-client with required timeouts, fixed-window counters and a blob store port for uploaded files. You turn on the
-parts you need as features and plug them into your own [axum](https://github.com/tokio-rs/axum) app.
-Keel requires no framework, database or schema by default. See
+client with required timeouts, fixed-window counters and a blob store port for uploaded files. You turn on the parts
+you need as features and plug them into your own [axum](https://github.com/tokio-rs/axum) app. No framework, database
+or schema by default; only the opt-in `idempotency-postgres` feature brings a table:
 [why, and when not to use it](https://github.com/evocaslab/keel/blob/v0.12.0/WHY.md). Part of [evocaslab](https://github.com/evocaslab).
 
 <!-- dossier:readme-badges:start -->
@@ -262,7 +262,7 @@ A fix needed in the library is a branch here and a new patch release, never a `[
 ## Develop
 
 ```bash
-just setup-all   # tools, hooks (needs rustup; cargo-deny, cargo-semver-checks via `cargo install --locked`)
+just setup-all   # tools, hooks (needs rustup; cargo-deny, cargo-shear, and optionally cargo-semver-checks via `cargo install --locked`)
 just q-fast      # edit loop
 just q-check     # full gate: fmt, clippy -D warnings, doc, tests, cargo-deny, script checks
 just release X.Y.Z        # clean main, green gate (local record or CI on this commit): tag vX.Y.Z (`push` pushes)
