@@ -603,6 +603,28 @@ mod tests {
     }
 
     #[test]
+    fn rs256_token_without_kid_is_denied() {
+        let (p, ..) = primed(&[key_a()]);
+        let tok = encode(
+            &Header::new(Algorithm::RS256),
+            &user_claims(),
+            &key_a().encoding,
+        )
+        .expect("sign");
+        denied_with(&verdict(&p, &headers(&tok), None), "token has no kid");
+    }
+
+    #[test]
+    fn an_unusable_signing_key_is_denied() {
+        let bad = json!({"keys": [{"kty": "RSA", "kid": "kid-a", "n": "!", "e": "AQAB"}]});
+        let source = StubSource::new(vec![serde_json::from_value(bad).expect("jwk set")]);
+        let p = provider(&source, &clock());
+        block_on(p.refresh()).unwrap();
+        let h = headers(&token(key_a(), "kid-a", &user_claims()));
+        denied_with(&verdict(&p, &h, None), "unusable signing key");
+    }
+
+    #[test]
     fn token_not_yet_valid_is_denied() {
         let (p, ..) = primed(&[key_a()]);
         let mut claims = user_claims();
