@@ -66,9 +66,14 @@ impl Database {
             .await
             .expect("the server");
         execute(&mut admin, &format!("create database {name}")).await;
+        // A writer that waits for another one fails its test; without a limit it would hang the run.
+        let options = server
+            .clone()
+            .database(&name)
+            .options([("lock_timeout", "10s")]);
         let pool = PgPoolOptions::new()
             .max_connections(20)
-            .connect_with(server.clone().database(&name))
+            .connect_with(options)
             .await
             .expect("the database");
         Self { server, name, pool }
