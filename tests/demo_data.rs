@@ -145,3 +145,34 @@ async fn a_restrict_link_from_a_real_row_is_a_database_error_and_removes_nothing
             .expect("rolled back");
     assert_eq!(counts, (3, 1));
 }
+
+/// A deferred trigger would run at `COMMIT`, after the counts: `remove` makes it run before them.
+#[tokio::test]
+async fn a_deferred_trigger_that_deletes_a_real_row_rolls_back() {
+    let mut db = database().await;
+    seed(&mut db).await;
+    sqlx::raw_sql(
+        "CREATE FUNCTION pg_temp.take_existing() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN DELETE FROM parents WHERE id = 'existing'; RETURN NULL; END $$;
+         CREATE CONSTRAINT TRIGGER take_existing AFTER DELETE ON parents
+         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD.origin = 'tour')
+         EXECUTE FUNCTION pg_temp.take_existing();",
+    )
+    .execute(&mut db)
+    .await
+    .expect("trigger");
+    let error = keel::demo_data::remove(&mut db, "tour", TABLES)
+        .await
+        .expect_err("deferred delete");
+    let RemoveError::UnsafeCounts(row) = error else {
+        panic!("unexpected error: {error}");
+    };
+    assert_eq!(row.table, "parents");
+    assert_eq!((row.before.real, row.after.real), (1, 0));
+    let counts: (i64, i64) =
+        sqlx::query_as("SELECT (SELECT count(*) FROM parents), (SELECT count(*) FROM children)")
+            .fetch_one(&mut db)
+            .await
+            .expect("rolled back");
+    assert_eq!(counts, (3, 1));
+}
