@@ -23,7 +23,7 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
    never a branch: `keel = { git = "https://github.com/evocaslab/keel", tag = "vX.Y.Z", package = "evocaslab-keel" }`
    (the package is `evocaslab-keel` after v0.5.1, the import stays `keel`).
    Features: `shutdown` (tokio), `telemetry` (tracing), `axum` (error, health, guard), `client` (reqwest),
-   `proxy-identity` (axum, tower, tracing), `idempotency` (axum, sha2, tokio, tower); `clock`, `config`, `fs` and `window` need none.
+   `proxy-identity` (axum, tower, tracing), `data-version` (sqlx, tokio), `idempotency` (axum, sha2, tokio, tower); `clock`, `config`, `fs` and `window` need none.
 2. Pick the module:
    - time: take a `&dyn keel::clock::Clock` (or a generic) and pass `SystemClock` in `main`, `FixedClock` in tests;
    - config: `config::env_or_file(get, "NAME", strict_perms)` returns a `Secret`; `validated_url` for a base URL;
@@ -47,6 +47,9 @@ format and default. The API reference is `cargo doc --open`; the use cases are i
    - proxy identity: `proxy_identity::ProxyIdentityLayer` / `StripIdentityHeadersLayer` with `TailscaleServe` strips
      every spoofable identity header and verifies proxy-terminated identity only from a loopback peer on a loopback
      listener.
+   - polled reads of PostgreSQL rows: `data_version::DataVersion::computed(&["item"])` for small tables,
+     `counted` or `counted_for` with `keel_data_version_watch` for large ones; read it through `SharedReads` before the
+     rows, give it to `delivery::VersionTag::of_view`, and test it with `assert_covers` and `assert_moves`;
    - panics: `catch_panic::apply` (feature `catch-panic`); layer test: `baseline::Baseline::new(max_body,
      timeout).assert(layers)` (feature `baseline-test`, dev-dependencies) on the function that adds the service's layers.
 3. Run the service's own gate. To upgrade, change the tag, run `cargo update -p evocaslab-keel` and read `CHANGELOG.md`

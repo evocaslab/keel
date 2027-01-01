@@ -860,6 +860,38 @@ async fn a_part_or_a_head_of_a_page_carries_no_wrong_tag() {
     assert_eq!(text(&head, header::ETAG), None);
 }
 
+/// A redirect and an answer to a `POST` are no errors, so only `shell` keeps them out of caches.
+#[tokio::test]
+async fn a_shell_redirect_error_or_post_is_no_store_and_not_tagged() {
+    const OWN: (header::HeaderName, &str) = (header::CACHE_CONTROL, "public, max-age=60");
+    let routes = Router::new()
+        .route(
+            "/moved",
+            get(async || (StatusCode::FOUND, [OWN, (header::LOCATION, "/")], "x")),
+        )
+        .route(
+            "/missing",
+            get(async || (StatusCode::NOT_FOUND, [OWN], "x")),
+        )
+        .route("/save", post(async || ([OWN], "x")))
+        .layer(from_fn(delivery::shell));
+    let app = delivery::apply(routes);
+    for (method, path, status) in [
+        (Method::GET, "/moved", StatusCode::FOUND),
+        (Method::GET, "/missing", StatusCode::NOT_FOUND),
+        (Method::POST, "/save", StatusCode::OK),
+    ] {
+        let answer = ask(&app, method, path, &[]).await;
+        assert_eq!(answer.status(), status, "{path}");
+        assert_eq!(
+            text(&answer, header::CACHE_CONTROL),
+            Some("no-store"),
+            "{path}"
+        );
+        assert_eq!(text(&answer, header::ETAG), None, "{path}");
+    }
+}
+
 #[tokio::test]
 async fn the_stricter_of_a_file_mark_and_the_handler_wins() {
     let ask_with = async |policy: &'static str, forever: bool| {

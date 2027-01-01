@@ -3,6 +3,7 @@
 //! | Module | Feature | What |
 //! | --- | --- | --- |
 //! | [`clock`] | always | `Clock` trait, `SystemClock`, settable `FixedClock` |
+//! | `data_version` | `data-version` | a text that changes with every committed write, for `304` before the work |
 //! | `demo_data` | `demo-data` | named sets, stable ids and checked removal in PostgreSQL |
 //! | [`shutdown`] | `shutdown` | a future for ctrl-c and SIGTERM, a bounded drain |
 //! | [`telemetry`] | `telemetry` | tracing init, journald style, request ids; OTLP span export with `otlp` |
@@ -30,6 +31,8 @@ pub mod baseline;
 pub mod catch_panic;
 pub mod clock;
 pub mod config;
+#[cfg(feature = "data-version")]
+pub mod data_version;
 #[cfg(feature = "delivery")]
 pub mod delivery;
 #[cfg(feature = "demo-data")]

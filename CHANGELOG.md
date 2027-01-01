@@ -6,8 +6,16 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+DB: new table `keel_data_version` and functions `keel_data_version_*` (feature `data-version`).
+
 ### Added
 
+- Feature `data-version`: `data_version::DataVersion`, a text that changes with every committed write to the tables
+  behind an answer. `computed` hashes the stored rows and needs no migration; `counted` and `counted_for` (one part,
+  such as a tenant) read counters that triggers from keel's migration raise, for large tables. `SharedReads` runs one
+  query for many pollers and never answers from before the call, so nobody misses their own write. `assert_covers`
+  fails when an answer reads a table that the version does not cover, `assert_moves` when a write does not move it.
+  `docs/data-version.md` has the measured costs and the limits.
 - `delivery::View`, `VersionTag::of_view` and `VersionTag::or_read`: "no changes" before the work. The tag covers the
   address, permissions, language, build, schema and one version per source, and the slow read runs only when the tag
   is another one.
