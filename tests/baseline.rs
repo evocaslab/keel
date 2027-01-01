@@ -78,6 +78,9 @@ async fn each_missing_layer_is_named() {
     assert_eq!(rules(Without::RequestId).await, [Rule::RequestId]);
 }
 
+/// What a panic layer answers with.
+type PanicAnswer = fn(Box<dyn Any + Send>) -> Response;
+
 /// A panic layer that puts the panic message in its answer.
 fn leaking(cause: Box<dyn Any + Send>) -> Response {
     let message = match cause.downcast::<String>() {
@@ -91,7 +94,7 @@ fn leaking(cause: Box<dyn Any + Send>) -> Response {
 
 #[tokio::test(start_paused = true)]
 async fn a_panic_layer_with_the_wrong_answer_fails_the_panic_rule() {
-    let cases: [(fn(Box<dyn Any + Send>) -> Response, &str); 3] = [
+    let cases: [(PanicAnswer, &str); 3] = [
         (leaking, "shows the panic message"),
         (
             |_| (StatusCode::INTERNAL_SERVER_ERROR, "oops").into_response(),
