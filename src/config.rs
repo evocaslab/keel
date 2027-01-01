@@ -5,6 +5,8 @@
 //! (`&dyn Fn(&str) -> Option<String>`), so a test passes a map and production passes `|n| std::env::var(n).ok()`.
 
 use std::fmt;
+use std::fs::File;
+use std::io::Read as _;
 use std::path::Path;
 
 /// A configuration error. The message names the setting and never contains a secret value.
@@ -107,17 +109,21 @@ pub fn env_or_file(
 }
 
 fn read_secret_file(path: &Path, strict_perms: bool) -> Result<String, &'static str> {
+    // Opened once: the mode checked is the one of the file that is read.
+    let mut file = File::open(path).map_err(|_| "cannot read the file")?;
     #[cfg(unix)]
     if strict_perms {
         use std::os::unix::fs::PermissionsExt;
-        let meta = std::fs::metadata(path).map_err(|_| "cannot read the file")?;
+        let meta = file.metadata().map_err(|_| "cannot read the file")?;
         if meta.permissions().mode() & 0o077 != 0 {
             return Err("the file is readable by group or others (use mode 0600)");
         }
     }
     #[cfg(not(unix))]
     let _ = strict_perms;
-    let text = std::fs::read_to_string(path).map_err(|_| "cannot read the file")?;
+    let mut text = String::new();
+    file.read_to_string(&mut text)
+        .map_err(|_| "cannot read the file")?;
     Ok(text.trim().to_owned())
 }
 

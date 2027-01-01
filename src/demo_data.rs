@@ -160,16 +160,20 @@ pub async fn remove(
     set: &str,
     tables: &[&str],
 ) -> Result<Vec<Removal>, RemoveError> {
-    if set.trim().is_empty() || set.contains('\0') || tables.is_empty() {
+    // Quoted, single PostgreSQL identifiers only. Reject names PostgreSQL would truncate.
+    // All are checked before the transaction: an early return would leave earlier tables locked.
+    let unsupported =
+        |table: &&str| table.is_empty() || table.len() > 63 || table.contains(['"', '\0', '.']);
+    if set.trim().is_empty()
+        || set.contains('\0')
+        || tables.is_empty()
+        || tables.iter().any(unsupported)
+    {
         return Err(RemoveError::InvalidInput);
     }
     let mut tx = db.begin().await?;
     let mut report = Vec::with_capacity(tables.len());
     for &table in tables {
-        // Quoted, single PostgreSQL identifiers only. Reject names PostgreSQL would truncate.
-        if table.is_empty() || table.len() > 63 || table.contains(['"', '\0', '.']) {
-            return Err(RemoveError::InvalidInput);
-        }
         sqlx::query(AssertSqlSafe(format!(
             "LOCK TABLE \"{table}\" IN SHARE ROW EXCLUSIVE MODE"
         )))

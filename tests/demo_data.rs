@@ -121,6 +121,30 @@ async fn invalid_set_and_table_names_return_invalid_input() {
     assert_eq!((parents, children), (3, 1));
 }
 
+/// Read from a second connection: using the first one again would send a queued rollback.
+#[tokio::test]
+async fn a_refused_table_name_leaves_no_table_locked() {
+    let mut db = database().await;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut db)
+        .await
+        .expect("pid");
+    let error = keel::demo_data::remove(&mut db, "tour", &["parents", "a\"b"])
+        .await
+        .expect_err("invalid input");
+    assert!(matches!(error, RemoveError::InvalidInput), "{error}");
+    let url = std::env::var("KEEL_TEST_DATABASE_URL").expect("run just q-test");
+    let mut observer = PgConnection::connect(&url).await.expect("connect");
+    let locks: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_locks WHERE pid = $1 AND mode = 'ShareRowExclusiveLock'",
+    )
+    .bind(pid)
+    .fetch_one(&mut observer)
+    .await
+    .expect("locks");
+    assert_eq!(locks, 0);
+}
+
 #[tokio::test]
 async fn a_restrict_link_from_a_real_row_is_a_database_error_and_removes_nothing() {
     let mut db = database().await;
