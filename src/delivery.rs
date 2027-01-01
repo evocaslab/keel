@@ -211,7 +211,7 @@ pub async fn shell(mut request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     let status = response.status();
     let headers = response.headers_mut();
-    if !read || !matches!(status, StatusCode::OK | StatusCode::PARTIAL_CONTENT) {
+    if !read {
         forbid_storing(headers);
         return response;
     }
