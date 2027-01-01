@@ -6,8 +6,8 @@ keel holds them once, with tests for what it promises (`tests/practices.rs`).
 
 ## Why not something else
 
-- **A web framework**: keel is not one. Only the opt-in `idempotency-postgres` feature brings a table of its own. You
-  keep your framework choice for the parts that do not need the `axum` feature.
+- **A web framework**: keel is not one. Only the opt-in features `idempotency-postgres` and `data-version` bring a
+  table of their own. You keep your framework choice for the parts that do not need the `axum` feature.
 - **Your own copy**: each copy has to be fixed and tested separately.
 - **Several small crates**: keel is one crate, and feature flags turn on only what a service needs.
 

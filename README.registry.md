@@ -10,7 +10,7 @@ The small mechanisms every Rust web service needs to run well: an injectable clo
 config, atomic file writes, tracing setup, JSON errors, health routes, CSRF and security-header guards, an HTTP
 client with required timeouts, and fixed-window counters. You turn on the parts you need as features and plug them into
 your own [axum](https://github.com/tokio-rs/axum) app. No framework or storage of its own; only the opt-in
-`idempotency-postgres` feature brings a table: [why, and when not to use it](https://github.com/evocaslab/keel/blob/v0.12.0/WHY.md). Part of
+features `idempotency-postgres` and `data-version` bring a table: [why, and when not to use it](https://github.com/evocaslab/keel/blob/v0.12.0/WHY.md). Part of
 [evocaslab](https://github.com/evocaslab).
 
 <!-- dossier:readme-badges:start -->
@@ -40,7 +40,7 @@ keel = { git = "https://github.com/evocaslab/keel", tag = "v0.12.0", package = "
 From v0.6.0 the package is named `evocaslab-keel` (the import stays `keel`), so the line carries
 `package = "evocaslab-keel"`; up to v0.5.1 it is named `keel`.
 
-Features: `ids` (uuid), `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing), `cloudflare-access` (proxy-identity, client, jsonwebtoken, serde, serde_json, tokio), `delivery` (axum, sha2, tower-http, tracing), `idempotency` (axum, sha2, tokio, tower), `idempotency-postgres` (idempotency, sqlx), `demo-data` (sha2, sqlx), `overload` (axum, http-body, tokio), `catch-panic` (axum, tower-http), `baseline-test` (axum, serde_json, tokio, tower; for dev-dependencies). `clock`, `config`, `fs` and `window` need none.
+Features: `ids` (uuid), `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing), `cloudflare-access` (proxy-identity, client, jsonwebtoken, serde, serde_json, tokio), `delivery` (axum, sha2, tower-http, tracing), `idempotency` (axum, sha2, tokio, tower), `idempotency-postgres` (idempotency, sqlx), `data-version` (sqlx, tokio), `demo-data` (sha2, sqlx), `overload` (axum, http-body, tokio), `catch-panic` (axum, tower-http), `baseline-test` (axum, serde_json, tokio, tower; for dev-dependencies). `clock`, `config`, `fs` and `window` need none.
 
 ## Use
 
@@ -80,6 +80,7 @@ Each web API behaviour the library promises is asserted by a test in `tests/prac
 | `telemetry` | `telemetry` | `init(default_filter)` (`RUST_LOG`, journald style without timestamps), `request_id` (safe client id or random), `request_id_from(x_request_id, traceparent)` (valid `X-Request-Id`, else W3C `traceparent` trace-id, else random); feature `otlp`: `init_with_otlp` (span export, below) |
 | `error` | `axum` | `ApiError` answers `{code, detail, fields?, request_id?}`, `with_request_id`, `Retry-After` on 429, a 500 logs its cause and leaks nothing |
 | `delivery` | `delivery` | `apply(router)`: gzip and brotli, and `no-store` unless a route opts in: `revalidate` (`ETag`, `304`), `immutable` (hashed build files), `shell` (`index.html`), `secret` (never stored, never compressed); event streams stay untouched. `VersionTag::of_view(..).or_read(..)` answers `304` from a cheap version before the slow read; `assert_no_changes_is_304` tests it (unreleased, after 0.12.0) |
+| `data_version` | `data-version` | `DataVersion::computed(tables)` or `::counted(source)` (a counter per tenant with `counted_for`): a text from PostgreSQL that changes with every committed write, for `VersionTag`; `SharedReads`: one query for many pollers; `assert_covers` and `assert_moves` test it; [docs/data-version.md](https://github.com/evocaslab/keel/blob/v0.12.0/docs/data-version.md) (unreleased, after 0.12.0) |
 | `demo_data` | `demo-data` | `Registry` of named fixtures, `stable_id` and transactional PostgreSQL `remove` with per-table counts. Use nullable `origin text` (NULL for real rows, set name for demo rows). Pass every affected table, children first. |
 | `idempotency` | `idempotency` | `Idempotency` + `apply`: an `Idempotency-Key` layer, so a repeated unsafe request gets the first answer (422 on another body, 409 while the first runs); the app inserts `Caller`; `Store` trait, bounded `MemoryStore`, `PostgresStore` (feature `idempotency-postgres`), `assert_twice_is_once` for tests; [docs/idempotency.md](https://github.com/evocaslab/keel/blob/v0.12.0/docs/idempotency.md) |
 | `overload` | `overload` | `Overload::new(max, timeout)` + `apply`: over the limit 503 with `Retry-After` at once, exempt health paths, `refused()` for a metric; an open stream keeps its place; [docs/overload.md](https://github.com/evocaslab/keel/blob/v0.12.0/docs/overload.md) |
@@ -215,6 +216,7 @@ not a domain: it knows no business concept, and the same word can mean more in a
 | key (`FixedWindows`) | any hashable value that is counted apart from others | what is being bounded: one kind of event, one record, everything at once |
 | `Origin`, set, key (`demo_data`) | real or named demo data, a group of fixtures and a stable row key within it | set names, fixtures, table order and insert statements |
 | `Caller`, key (`idempotency`) | an opaque text that separates keys; the `Idempotency-Key` header value | who counts as one caller: a user, a tenant and a user, an API client |
+| source, part (`data_version`) | a named set of tables with one version, and a slice of it found by a column | which tables an answer reads, and what a part is: a tenant, a project |
 | limit, exempt path (`overload`) | how many requests are in progress at once, and paths never refused | the number (from a load measurement), the timeout, which routes are health routes |
 | window, limit | a stretch of time from a key's first call, and a count in it | how long and how many, chosen per use |
 | `VerifiedProxyIdentity` | a proxy-verified principal (`provider`, `kind`, `subject`, `email`, `name`) | which local account or role it maps to |

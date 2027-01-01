@@ -14,6 +14,7 @@
 #   tracing_subscriber, getrandom src/telemetry.rs (feature `telemetry`)
 #   "proxy_identity" is src/proxy_identity.rs and src/proxy_identity/cloudflare.rs; "cloudflare" is the latter.
 #   "idempotency" is src/idempotency.rs and src/idempotency/postgres.rs (`idempotency-postgres`).
+#   src/data_version.rs (`data-version`) uses sqlx and tokio.
 #   src/overload.rs (`overload`) also uses axum, tokio, tracing and, alone, http_body.
 #   src/catch_panic.rs (`catch-panic`) uses axum; src/baseline.rs (`baseline-test`) uses axum, tokio and serde_json.
 #
@@ -51,12 +52,12 @@ check reqwest src/http.rs src/telemetry.rs "${cloudflare}"
 overload=src/overload.rs
 check axum src/error.rs src/guard.rs src/health.rs "${proxy}" "${cloudflare}" "${delivery}" "${idempotency[@]}" "${overload}" src/catch_panic.rs src/baseline.rs
 check serde src/error.rs src/guard.rs src/health.rs "${cloudflare}"
-check tokio src/shutdown.rs "${cloudflare}" "${idempotency[@]}" "${overload}" src/baseline.rs
+check tokio src/data_version.rs src/shutdown.rs "${cloudflare}" "${idempotency[@]}" "${overload}" src/baseline.rs
 check tracing src/error.rs src/guard.rs src/health.rs src/telemetry.rs "${proxy}" "${delivery}" "${idempotency[@]}" "${overload}"
 check http_body "${overload}"
 check tracing_subscriber src/telemetry.rs
 check getrandom src/telemetry.rs
-check sqlx src/idempotency/postgres.rs src/demo_data.rs
+check sqlx src/data_version.rs src/idempotency/postgres.rs src/demo_data.rs
 check sha2 "${delivery}" "${idempotency[@]}" src/demo_data.rs
 
 if [[ "${problems}" -gt 0 ]]; then

@@ -3,7 +3,8 @@
 #
 # Usage: scripts/quality/with-postgres.sh <command> [args...]
 #   Sets KEEL_TEST_DATABASE_URL for the command. When it is already set, that server is used and nothing is started;
-#   its user must be allowed to create databases, and it must never be a production server.
+#   its user must be a superuser, it must run with wal_level=logical (the tests of data versions replicate between
+#   two databases), and it must never be a production server.
 #   Otherwise a container is started on a random loopback port, with its data in memory, and stopped afterwards, also
 #   when this script is killed. Needs Docker: without it the script fails.
 set -euo pipefail
@@ -44,7 +45,7 @@ docker run -d --rm --name "${name}" \
     --memory 1g --tmpfs /var/lib/postgresql:rw,size=512m \
     -e POSTGRES_PASSWORD=test -e POSTGRES_INITDB_ARGS=--no-sync \
     -p 127.0.0.1::5432 "${image}" \
-    -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=300 >/dev/null
+    -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=300 -c wal_level=logical >/dev/null
 
 # Stops the container when this script dies without running its trap.
 # shellcheck disable=SC2016 # the variables are the watcher's own arguments

@@ -15,12 +15,13 @@ readme = "README.registry.md"
 # The crate on the registry carries the library and its texts, not the repo tooling.
 include = ["/src", "/migrations", "/README.registry.md", "/CHANGELOG.md", "/SECURITY.md", "/LICENSE*"]
 
-# What the `idempotency-postgres` feature adds to an app's database (HQ checks it against `migrations/`).
+# What the features `idempotency-postgres` and `data-version` add to an app's database (HQ checks it against
+# `migrations/`). Each has a migration of its own; an app copies only those of the features it uses.
 [package.metadata.evocaslab.db]
 optional = true
 part = "idempotency-postgres"
 prefix = "keel"
-tables = ["keel_idempotency_key"]
+tables = ["keel_idempotency_key", "keel_data_version"]
 engines = ["postgres"]
 migrations = "migrations/postgres/"
 # Stored answers can hold a person's data.
@@ -32,6 +33,8 @@ name = "keel"
 # Document every cargo feature here, one comment line each, and what it pulls in.
 [features]
 default = []
+# `data-version`: a version of stored data in PostgreSQL, computed or counted, one read for many pollers, and its migration; pulls in `sqlx` (no TLS: the app picks it) and `tokio`.
+data-version = ["dep:sqlx", "dep:tokio", "tokio/sync", "tokio/time"]
 # `demo-data`: stable set ids and checked PostgreSQL removal; pulls in `sha2` and `sqlx`.
 demo-data = ["dep:sha2", "dep:sqlx"]
 # `ids`: sortable UUIDv7 ids, one generator and one parser; pulls in `uuid`.
@@ -96,7 +99,7 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 uuid = { version = "1.29", default-features = false, features = ["std", "v7"], optional = true }
 
 [dev-dependencies]
-keel = { path = ".", package = "evocaslab-keel", features = ["demo-data", "ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access", "delivery", "idempotency", "idempotency-postgres", "overload", "catch-panic", "baseline-test"] }
+keel = { path = ".", package = "evocaslab-keel", features = ["data-version", "demo-data", "ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access", "delivery", "idempotency", "idempotency-postgres", "overload", "catch-panic", "baseline-test"] }
 axum = { version = "0.8.9", default-features = false, features = ["json", "tokio", "http1"] }
 tokio = { version = "1", features = ["full", "test-util"] }
 tower = { version = "0.5", features = ["util"] }
