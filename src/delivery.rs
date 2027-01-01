@@ -78,7 +78,7 @@ use axum::Router;
 use axum::body::{Body, HttpBody, to_bytes};
 use axum::extract::Request;
 use axum::http::{
-    Extensions, HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Version, header,
+    Extensions, HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, Version, header,
 };
 use axum::middleware::{Next, from_fn};
 use axum::response::{IntoResponse, IntoResponseParts, Response, ResponseParts};
@@ -288,6 +288,11 @@ impl<'a> Caller<'a> {
 /// }
 /// ```
 ///
+/// Prefer [`VersionTag::of_view`] with [`VersionTag::or_read`]: they ask for everything the answer depends on.
+///
+/// Use something else when most of a long list stays the same while one row changes (answer "what changed since this
+/// cursor"), or when a screen must show a change at once (an event stream that says "read again").
+///
 /// It is weak, so it is no use in `If-Match`; an edit needs a version of its own, in the body for example.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VersionTag(HeaderValue);
@@ -322,6 +327,89 @@ impl VersionTag {
     }
 }
 
+/// Everything besides the caller and the stored data that decides an answer. Each field must be filled in, so a tag
+/// cannot leave one out by accident; write `""` for one that changes nothing here.
+#[derive(Debug, Clone, Copy)]
+pub struct View<'a> {
+    /// The request's address with its query: the filters, the page and the sort order are part of the answer.
+    pub uri: &'a Uri,
+    /// What the caller may see: the role, or the list of permissions or workspaces. Losing one changes the tag.
+    pub permissions: &'a str,
+    /// The language the answer is written in.
+    pub language: &'a str,
+    /// The build of the service: a new one may write the same rows differently.
+    pub build: &'a str,
+    /// The version of the database schema, such as the last migration.
+    pub schema: &'a str,
+}
+
+/// "No changes" before the work: a tag from a [`View`] and a version, read in one small query.
+///
+/// The version must change with **every** write the answer shows, or a change stays hidden until the next one:
+///
+/// - Good: a counter that each writer raises in its own transaction (the row lock makes the commits follow the
+///   numbers), or on `PostgreSQL` the count and a hash over `xmin` and `ctid` of the rows the answer is made from.
+/// - Not enough: `max(updated_at)`, also with a count. `now()` is the start of a transaction, so one that began earlier
+///   and commits later changes a row and leaves the maximum as it was.
+/// - An answer that also depends on the time ("3 minutes ago", "the last 24 hours") needs the time in the version, or
+///   no tag.
+impl VersionTag {
+    /// A tag for what `caller` sees in `view` while the data is at `versions`: one text for each source the answer is
+    /// made from, in a fixed order.
+    #[must_use]
+    pub fn of_view(caller: Caller<'_>, view: &View<'_>, versions: &[&str]) -> Self {
+        let uri = view.uri.to_string();
+        // The first part keeps these tags apart from those of `new`.
+        let mut scope = vec!["view", &uri, view.permissions, view.language];
+        scope.extend([view.build, view.schema]);
+        scope.extend_from_slice(versions);
+        Self::new(caller, &scope, u64::MAX)
+    }
+
+    /// The `304` when the request names this tag, else the answer of `read` with this tag on it. `read` does not run
+    /// for an unchanged answer.
+    ///
+    /// Read the version **before** calling this, never after `read`: a write in between then costs one more full
+    /// answer, while the other order would put the new tag on the old data. Check the caller's permission first.
+    ///
+    /// ```
+    /// use axum::http::{HeaderMap, StatusCode, Uri};
+    /// use axum::response::Response;
+    /// use keel::delivery::{Caller, VersionTag, View};
+    ///
+    /// async fn items(uri: Uri, headers: HeaderMap) -> Result<Response, StatusCode> {
+    ///     let (id, role, counter) = ("user-1", "member", 7); // after the permission check
+    ///     let view = View {
+    ///         uri: &uri,
+    ///         permissions: role,
+    ///         language: "en",
+    ///         build: env!("CARGO_PKG_VERSION"),
+    ///         schema: "12",
+    ///     };
+    ///     let caller = Caller::signed_in(id).ok_or(StatusCode::UNAUTHORIZED)?;
+    ///     let tag = VersionTag::of_view(caller, &view, &[&counter.to_string()]);
+    ///     tag.or_read(&headers, async || Ok("the slow query")).await
+    /// }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// What `read` returns.
+    pub async fn or_read<R, E>(
+        self,
+        request: &HeaderMap,
+        read: impl AsyncFnOnce() -> Result<R, E>,
+    ) -> Result<Response, E>
+    where
+        R: IntoResponse,
+    {
+        match self.not_modified(request) {
+            Some(fresh) => Ok(fresh),
+            None => Ok((self, read().await?).into_response()),
+        }
+    }
+}
+
 impl IntoResponseParts for VersionTag {
     type Error = Infallible;
 
@@ -331,6 +419,50 @@ impl IntoResponseParts for VersionTag {
         parts.extensions_mut().insert(self);
         Ok(parts)
     }
+}
+
+/// Fails when a read does not say "no changes" correctly; for the tests of a service.
+///
+/// `read` sends the same `GET` through the real router with this `If-None-Match`, `write` changes one thing the answer
+/// shows, and `other` sends the `GET` as another person, or with other permissions. It works for [`revalidate`] and
+/// for a [`VersionTag`]. Call it once for each kind of write the answer depends on: a write that the version misses
+/// is a change nobody sees.
+///
+/// # Panics
+///
+/// When the first answer is not a `200` with an `ETag`, when the unchanged second one is not an empty `304`, when the
+/// read after the write is not a `200` with another tag, or when `other` gets a `304` for a tag that is not theirs.
+pub async fn assert_no_changes_is_304(
+    read: impl AsyncFn(Option<HeaderValue>) -> Response,
+    write: impl AsyncFnOnce(),
+    other: impl AsyncFn(Option<HeaderValue>) -> Response,
+) {
+    let first = read(None).await;
+    assert_eq!(first.status(), StatusCode::OK, "the first read failed");
+    let tag = first.headers().get(header::ETAG).cloned();
+    assert!(tag.is_some(), "the first answer has no ETag");
+
+    let again = read(tag.clone()).await;
+    assert_eq!(
+        again.status(),
+        StatusCode::NOT_MODIFIED,
+        "the unchanged second read"
+    );
+    let body = to_bytes(again.into_body(), 0).await;
+    assert!(body.is_ok(), "the 304 has a body");
+
+    let theirs = other(tag.clone()).await;
+    assert_ne!(
+        theirs.status(),
+        StatusCode::NOT_MODIFIED,
+        "another caller's tag was accepted"
+    );
+
+    write().await;
+    let after = read(tag.clone()).await;
+    assert_eq!(after.status(), StatusCode::OK, "the write stayed hidden");
+    let new = after.headers().get(header::ETAG);
+    assert_ne!(new, tag.as_ref(), "the tag is the same after the write");
 }
 
 /// The request's `If-None-Match` values, kept for after the handler took the request.

@@ -1,6 +1,6 @@
 # Architecture
 
-Reviewed against the code on 2026-12-30.
+Reviewed against the code on 2027-01-01.
 
 keel is a Rust library (a crate, delivered as a git tag and, once the release workflow's publish job is switched on,
 as `evocaslab-keel` on crates.io) with the basics every evocaslab web
@@ -136,7 +136,7 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
 - `src/guard.rs` (`axum`): `CsrfGuard`, `SecurityHeaders`, `AllowedHosts` and their middleware. Builds on
   `error::ApiError`; knows no route or domain.
 - `src/delivery.rs` (`delivery`): `apply` (compression, the `no-store` default), the marks `revalidate`, `immutable`,
-  `shell` and `secret`, `VersionTag`, `Caller`. Compression is tower-http's; serving files stays with the service. Knows no
+  `shell` and `secret`, `VersionTag`, `View`, `Caller`, `assert_no_changes_is_304` for tests. Compression is tower-http's; serving files stays with the service. Knows no
   route, session or user: `Caller` holds an id it only hashes.
 - `src/http.rs` (`client`): `ClientConfig`, `client`, `read_capped`, `BodyError`, `strip_url`. Timeouts are required (`streaming`: an idle limit, no total one), redirects refused unless same origin; knows `reqwest` only.
 - `src/proxy_identity.rs` (`proxy-identity`): `VerifiedProxyIdentity`, `Verdict`, `Provider`, `StripIdentityHeadersLayer`, `ProxyIdentityLayer`, `TailscaleServe`, and with `cloudflare-access` (`src/proxy_identity/cloudflare.rs`) `CloudflareAccess`, `CloudflareAccessConfig`. Strips spoofable proxy identity headers and verifies proxy-terminated identity; knows no session, user table or route policy.

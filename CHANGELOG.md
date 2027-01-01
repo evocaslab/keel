@@ -6,6 +6,14 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [Unreleased]
 
+### Added
+
+- `delivery::View`, `VersionTag::of_view` and `VersionTag::or_read`: "no changes" before the work. The tag covers the
+  address, permissions, language, build, schema and one version per source, and the slow read runs only when the tag
+  is another one.
+- `delivery::assert_no_changes_is_304`: a test that an unchanged read is a `304`, that a write shows, and that one
+  person's tag is no use to another.
+
 ## [0.12.0] - 2026-12-30
 
 ### Added
