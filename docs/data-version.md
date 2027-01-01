@@ -8,7 +8,7 @@ This part makes that text from PostgreSQL, for small and for large tables.
 // Once, in the app's state. At most one query in 100 ms for each version, for all pollers together.
 let versions = SharedReads::new(pool.clone(), Duration::from_millis(100));
 
-const ITEMS: DataVersion = DataVersion::computed(&["item", "item_note"]);
+static ITEMS: DataVersion = DataVersion::computed(&["item", "item_note"]);
 
 async fn items(/* ... */) -> Result<Response, AppError> {
     let version = versions.read(&ITEMS).await?; // before the rows

@@ -675,7 +675,7 @@ async fn the_write_test_finds_a_write_that_the_version_misses() {
 }
 
 /// A version whose query takes a while and then answers from its start, as a large table does.
-const SLOW: DataVersion = DataVersion::computed(&[
+static SLOW: DataVersion = DataVersion::computed(&[
     "(select item.tableoid, item.ctid, item.xmin from item, pg_sleep(0.5)) as slow",
 ]);
 
