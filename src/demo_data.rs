@@ -187,9 +187,6 @@ pub async fn remove(
         .execute(&mut *tx)
         .await?;
     }
-    sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
-        .execute(&mut *tx)
-        .await?;
     let mut removals = Vec::with_capacity(tables.len());
     for (&table, before) in tables.iter().zip(report) {
         let after = counts(&mut tx, table, set).await?;
