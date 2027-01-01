@@ -15,7 +15,8 @@ fn key_file(path: &Path, text: &str, mode: u32) {
 
 #[test]
 fn a_file_swapped_during_the_read_never_passes_the_permission_check() {
-    let dir = std::env::temp_dir().join(format!("keel-strict-perms-{}", std::process::id()));
+    let dir =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("strict-perms-{}", std::process::id()));
     fs::create_dir_all(&dir).expect("dir");
     let (private, open) = (dir.join("private"), dir.join("open"));
     let (link, next) = (dir.join("link"), dir.join("next"));
