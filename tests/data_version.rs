@@ -665,11 +665,12 @@ async fn the_coverage_test_does_not_pass_without_proof() {
 #[tokio::test]
 async fn the_write_test_finds_a_write_that_the_version_misses() {
     let database = Database::new().await;
-    let message = panic_of(
-        DataVersion::computed(&["item"]).assert_moves(&database.pool, async |connection| {
-            execute(connection, "update kind set name = 'x'").await
-        }),
-    )
+    let message = panic_of(DataVersion::computed(&["item"]).assert_moves(
+        &database.pool,
+        async |connection| {
+            execute(connection, "update kind set name = 'x'").await;
+        },
+    ))
     .await;
     assert!(message.contains("the write stayed hidden"), "{message}");
 }
