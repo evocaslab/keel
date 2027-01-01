@@ -237,7 +237,7 @@ bash scripts/setup/setup-just.sh   # first time only: installs just (needs uv)
 just setup-all   # tools, hooks (needs rustup; cargo-deny, cargo-shear, and optionally cargo-semver-checks via `cargo install --locked`)
 just q-fast      # edit loop
 just q-check     # full gate: fmt, clippy -D warnings, doc, tests, cargo-deny, script checks
-just release X.Y.Z        # clean main, green gate (local record or CI on this commit): tag vX.Y.Z (`push` pushes)
+just release X.Y.Z        # clean main, green gate, CHANGELOG section and compare links: tag vX.Y.Z (`push` pushes)
 ```
 
 crates.io shows `README.registry.md`, a generated copy of this file with absolute links to the tag of the current
