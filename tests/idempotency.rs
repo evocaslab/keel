@@ -439,10 +439,11 @@ async fn a_client_error_is_an_answer_and_is_replayed() {
     let service = Service::default();
     let app = standard(&service);
     post_as(&app, "ann", "k1", "refuse").await;
-    assert_eq!(
-        post_as(&app, "ann", "k1", "refuse").await.0,
-        StatusCode::CONFLICT
-    );
+    // The layer's own refusals are 409 too, so the header says that this is the handler's answer.
+    let (status, headers, body) = send(&app, request("/items", "ann", "k1", "refuse")).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(headers["idempotency-replayed"], "true");
+    assert_eq!(body, "");
     assert_eq!(runs(&service), 1);
 }
 

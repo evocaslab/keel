@@ -373,6 +373,8 @@ fn an_invalid_traceparent_is_replaced_by_a_random_request_id() {
         assert_eq!(id.len(), 32, "{bad:?}");
         assert!(id.bytes().all(|b| b.is_ascii_hexdigit()), "{bad:?}");
         assert_ne!(id, "00000000000000000000000000000000", "{bad:?}");
+        // Echoing the trace id of a malformed header would make two calls agree.
+        assert_ne!(id, telemetry::request_id_from(None, Some(bad)), "{bad:?}");
     }
 }
 

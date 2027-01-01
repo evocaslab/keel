@@ -117,7 +117,21 @@ proptest! {
 
     #[test]
     fn parse_id_never_panics_and_accepts_only_its_own_spelling(
-        text in proptest::string::string_regex("[0-9a-fA-F{}g:é -]{34,38}").expect("valid regex"),
+        // Random text is never a UUID, so the other spellings of real ones are drawn too.
+        text in prop_oneof![
+            proptest::string::string_regex("[0-9a-fA-F{}g:é -]{34,38}").expect("valid regex"),
+            (any::<u128>(), 0_u8..5).prop_map(|(bits, spelling)| {
+                let v7 = (bits & !(0xF_u128 << 76) & !(0b11_u128 << 62)) | (0x7_u128 << 76) | (0b10_u128 << 62);
+                let id = Uuid::from_u128(v7).to_string();
+                match spelling {
+                    0 => format!("{{{id}}}"),
+                    1 => id.replace('-', ""),
+                    2 => format!("urn:uuid:{id}"),
+                    3 => format!(" {id}"),
+                    _ => id.to_ascii_uppercase(),
+                }
+            }),
+        ],
     ) {
         if let Ok(id) = parse_id(&text) {
             prop_assert_eq!(id.to_string(), text.to_ascii_lowercase());
