@@ -37,7 +37,7 @@ tool need uv "install uv (https://docs.astral.sh/uv/getting-started/installation
 tool need just "just setup-just (or: bash scripts/setup/setup-just.sh)"
 tool need gh "install GitHub CLI, then: gh auth login && gh auth setup-git"
 tool want node "needed by the markdownlint hook (fnm + Node)"
-tool want tmux "install tmux (Claude sessions: just cc-1)"
+tool want tmux "install tmux (hosts Claude Code sessions started from HQ)"
 tool want claude "https://claude.com/claude-code"
 if [[ -x .venv/bin/prek ]] || command -v prek >/dev/null 2>&1; then
     row ok prek "$(uv run prek --version 2>/dev/null | head -n 1 || echo found)"

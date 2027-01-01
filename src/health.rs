@@ -31,8 +31,8 @@ impl Check {
 #[derive(Serialize)]
 struct Body<'a> {
     status: &'a str,
-    #[serde(skip_serializing_if = "<[Check]>::is_empty")]
-    checks: &'a [Check],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    checks: Option<&'a [Check]>,
 }
 
 fn respond(status: StatusCode, body: &Body<'_>) -> Response {
@@ -50,7 +50,7 @@ pub fn liveness() -> Response {
         StatusCode::OK,
         &Body {
             status: "ok",
-            checks: &[],
+            checks: None,
         },
     )
 }
@@ -63,7 +63,7 @@ pub fn readiness(checks: &[Check]) -> Response {
             StatusCode::OK,
             &Body {
                 status: "ok",
-                checks,
+                checks: Some(checks),
             },
         )
     } else {
@@ -71,7 +71,7 @@ pub fn readiness(checks: &[Check]) -> Response {
             StatusCode::SERVICE_UNAVAILABLE,
             &Body {
                 status: "unavailable",
-                checks,
+                checks: Some(checks),
             },
         )
     }

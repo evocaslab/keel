@@ -17,6 +17,8 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 ### Fixed
 
 - `error::ApiError::with_request_id`: passing an empty string no longer clears a request id that was already set.
+- `health::readiness` with no checks answers `{"status":"ok","checks":[]}`, as documented; before, `checks` was
+  missing. `health::liveness` is unchanged.
 
 ## [0.12.0] - 2026-12-30
 

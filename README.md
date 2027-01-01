@@ -276,7 +276,7 @@ Generated from `needs.yaml` (`needs render`).
 | `cargo-semver-checks` (tool) | develop, release | optional | catches an accidental API break against the last tag |
 | `node` (tool) | develop | optional | the markdownlint hook runs on Node |
 | `gh` (tool) | develop, release | required | pull requests and issues and registry clones |
-| `tmux` (tool) | develop | optional | hosts the Claude Code sessions (just cc-1) |
+| `tmux` (tool) | develop | optional | hosts Claude Code sessions started from HQ |
 | `claude` (tool) | develop | optional | Claude Code is the agent that works in this repo |
 | `crates.io,static.crates.io,github.com` (network) | develop, test, ci, release | required | the first build fetches crates and the advisory db; releases push a tag |
 <!-- needs:end -->
