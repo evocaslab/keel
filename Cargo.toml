@@ -15,6 +15,17 @@ readme = "README.registry.md"
 # The crate on the registry carries the library and its texts, not the repo tooling.
 include = ["/src", "/migrations", "/README.registry.md", "/CHANGELOG.md", "/SECURITY.md", "/LICENSE*"]
 
+# What the `idempotency-postgres` feature adds to an app's database (HQ checks it against `migrations/`).
+[package.metadata.evocaslab.db]
+optional = true
+part = "idempotency-postgres"
+prefix = "keel"
+tables = ["keel_idempotency_key"]
+engines = ["postgres"]
+migrations = "migrations/postgres/"
+# Stored answers can hold a person's data.
+personal-data = true
+
 [lib]
 name = "keel"
 
