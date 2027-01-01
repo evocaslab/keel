@@ -24,6 +24,10 @@ DB: new table `keel_data_version` and functions `keel_data_version_*` (feature `
 
 ### Fixed
 
+- `cloudflare-access`: a request dropped during a key fetch no longer leaves the keys empty for the refetch
+  interval: the fetch finishes on its own task (`refresh` needs a tokio runtime).
+- `demo_data::remove` checks every table name before it locks any, so a refused call leaves nothing locked.
+- `config::env_or_file` with `strict_perms` checks the mode of the file it reads, not of the path before it.
 - `error::ApiError::with_request_id`: passing an empty string no longer clears a request id that was already set.
 - `health::readiness` with no checks answers `{"status":"ok","checks":[]}`, as documented; before, `checks` was
   missing. `health::liveness` is unchanged.

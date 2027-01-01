@@ -140,9 +140,9 @@ pub struct CloudflareAccess {
     source: Arc<dyn JwksSource>,
     clock: Arc<dyn Clock>,
     min_refetch_secs: i64,
-    cache: Mutex<Cache>,
+    cache: Arc<Mutex<Cache>>,
     /// Held over a refetch for an unknown `kid`, so the others wait for its keys.
-    refetch: tokio::sync::Mutex<()>,
+    refetch: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl std::fmt::Debug for CloudflareAccess {
@@ -179,8 +179,8 @@ impl CloudflareAccess {
             source,
             clock: Arc::new(SystemClock),
             min_refetch_secs: DEFAULT_MIN_REFETCH_SECS,
-            cache: Mutex::new(Cache::default()),
-            refetch: tokio::sync::Mutex::new(()),
+            cache: Arc::default(),
+            refetch: Arc::default(),
         }
     }
 
@@ -209,24 +209,36 @@ impl CloudflareAccess {
     /// # Errors
     ///
     /// The fetch or parse failure text; the old cache is kept.
+    ///
+    /// # Panics
+    ///
+    /// Outside a tokio runtime: the fetch runs as a task, so a dropped caller does not stop it.
     pub async fn refresh(&self) -> Result<(), String> {
-        let _one_at_a_time = self.refetch.lock().await;
-        self.fetch_keys().await
+        let one_at_a_time = Arc::clone(&self.refetch).lock_owned().await;
+        self.fetch_keys(one_at_a_time).await
     }
 
-    /// [`CloudflareAccess::refresh`] for a caller that holds the refetch lock.
-    async fn fetch_keys(&self) -> Result<(), String> {
+    /// [`CloudflareAccess::refresh`] for a caller that holds the refetch lock. The task keeps the lock until
+    /// the keys are stored: a dropped request neither loses them nor lets a second fetch start.
+    async fn fetch_keys(
+        &self,
+        one_at_a_time: tokio::sync::OwnedMutexGuard<()>,
+    ) -> Result<(), String> {
         // Stamped before the fetch: a failing or slow certs URL is throttled too.
         self.cache
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .last_fetch = Some(self.clock.unix_seconds());
-        let keys = self.source.fetch().await?;
-        self.cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .keys = Some(keys);
-        Ok(())
+        let (source, cache) = (Arc::clone(&self.source), Arc::clone(&self.cache));
+        let fetch = tokio::spawn(async move {
+            let _one_at_a_time = one_at_a_time;
+            let keys = source.fetch().await?;
+            cache.lock().unwrap_or_else(PoisonError::into_inner).keys = Some(keys);
+            Ok::<(), String>(())
+        });
+        fetch
+            .await
+            .map_err(|e| format!("jwks fetch stopped: {e}"))?
     }
 
     /// Authenticate with a refetch of the key set when the token's `kid` is unknown (key rotation).
@@ -245,11 +257,11 @@ impl CloudflareAccess {
 
     /// The verdict for a token with an unknown `kid`, once the key set is as new as the throttle allows.
     async fn after_refetch(&self, token: &str) -> Verdict {
-        let _one_at_a_time = self.refetch.lock().await;
+        let one_at_a_time = Arc::clone(&self.refetch).lock_owned().await;
         // Another request may have fetched the key while this one waited.
         let mut checked = self.check(token);
         if matches!(checked, Err(Failure::UnknownKey)) && self.may_refetch() {
-            if let Err(reason) = self.fetch_keys().await {
+            if let Err(reason) = self.fetch_keys(one_at_a_time).await {
                 return Verdict::Denied(format!("unknown signing key; {reason}"));
             }
             checked = self.check(token);

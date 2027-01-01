@@ -69,4 +69,4 @@ fi
 
 address="$(docker port "${name}" 5432/tcp | head -n 1)"
 export KEEL_TEST_DATABASE_URL="postgres://postgres:test@${address}/postgres"
-"$@" --no-fail-fast
+"$@"
