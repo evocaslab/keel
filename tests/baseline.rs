@@ -1,5 +1,6 @@
 //! The baseline helper passes on a complete layer stack and names the rule when one layer is missing.
 
+use std::any::Any;
 use std::num::NonZeroUsize;
 use std::time::Duration;
 
@@ -7,11 +8,12 @@ use axum::Router;
 use axum::extract::{DefaultBodyLimit, Request};
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::middleware::{Next, from_fn};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use keel::baseline::{Baseline, Rule};
 use keel::catch_panic;
 use keel::overload::{self, Overload};
 use keel::telemetry;
+use tower_http::catch_panic::CatchPanicLayer;
 
 const MAX_BODY: usize = 1024;
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -74,6 +76,39 @@ async fn each_missing_layer_is_named() {
     assert_eq!(rules(Without::BodyLimit).await, [Rule::BodyLimit]);
     assert_eq!(rules(Without::Timeout).await, [Rule::Timeout]);
     assert_eq!(rules(Without::RequestId).await, [Rule::RequestId]);
+}
+
+/// A panic layer that puts the panic message in its answer.
+fn leaking(cause: Box<dyn Any + Send>) -> Response {
+    let message = match cause.downcast::<String>() {
+        Ok(text) => *text,
+        Err(other) => other
+            .downcast::<&str>()
+            .map_or_else(|_| String::new(), |text| (*text).to_owned()),
+    };
+    (StatusCode::INTERNAL_SERVER_ERROR, message).into_response()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_panic_layer_with_the_wrong_answer_fails_the_panic_rule() {
+    let cases: [(fn(Box<dyn Any + Send>) -> Response, &str); 3] = [
+        (leaking, "shows the panic message"),
+        (
+            |_| (StatusCode::INTERNAL_SERVER_ERROR, "oops").into_response(),
+            "not the JSON error body",
+        ),
+        (|_| StatusCode::OK.into_response(), "not 500"),
+    ];
+    for (answer, expected) in cases {
+        let found = Baseline::new(MAX_BODY, TIMEOUT)
+            .violations(|router| {
+                stack(Without::CatchPanic)(router.layer(CatchPanicLayer::custom(answer)))
+            })
+            .await;
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].rule, Rule::Panic);
+        assert!(found[0].detail.contains(expected), "{found:?}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

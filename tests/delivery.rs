@@ -1,18 +1,21 @@
 //! What `keel::delivery` promises: one test per default and per risk.
 
 use std::convert::Infallible;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::Router;
-use axum::body::{Body, to_bytes};
+use axum::body::{Body, Bytes, HttpBody, to_bytes};
 use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, Uri, header};
 use axum::middleware::from_fn;
 use axum::response::sse::{Event, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use futures_util::{StreamExt, stream};
+use http_body::{Frame, SizeHint};
 use keel::delivery::{self, COMPRESS_FROM, Caller, HASH_UP_TO, VersionTag, View};
 use tower::ServiceExt;
 use tower_http::services::{ServeDir, ServeFile};
@@ -688,13 +691,18 @@ async fn the_assertion_finds_a_tag_shared_between_people() {
 #[tokio::test]
 async fn a_version_tag_answers_304_before_the_work() {
     let tag = VersionTag::new(person("ann"), &[], 7);
+    // `revalidate` would also turn a 200 into a 304, so the status alone does not show that the work was skipped.
+    let work = Arc::new(AtomicUsize::new(0));
+    let done = work.clone();
     let app = delivery::apply(
         Router::new()
             .route(
                 "/",
                 get(async move |headers: HeaderMap| {
-                    tag.not_modified(&headers)
-                        .unwrap_or_else(|| (tag.clone(), "the work").into_response())
+                    tag.not_modified(&headers).unwrap_or_else(|| {
+                        done.fetch_add(1, Ordering::SeqCst);
+                        (tag.clone(), "the work").into_response()
+                    })
                 }),
             )
             .route_layer(from_fn(delivery::revalidate)),
@@ -711,6 +719,43 @@ async fn a_version_tag_answers_304_before_the_work() {
         text(&again, header::CACHE_CONTROL),
         Some("private, no-cache")
     );
+    assert_eq!(work.load(Ordering::SeqCst), 1);
+}
+
+/// A body of a stated length that fails while it is read.
+struct Failing;
+
+impl HttpBody for Failing {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
+        Poll::Ready(Some(Err(axum::Error::new("read failed"))))
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        SizeHint::with_exact(3)
+    }
+}
+
+#[tokio::test]
+async fn a_body_that_fails_while_it_is_hashed_answers_500_no_store() {
+    let revalidated = marked(|| Response::new(Body::new(Failing)));
+    let shell = delivery::apply(
+        Router::new()
+            .route("/", get(async || Response::new(Body::new(Failing))))
+            .route_layer(from_fn(delivery::shell)),
+    );
+    for app in [revalidated, shell] {
+        let answer = read(&app, "/", &[]).await;
+        assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(text(&answer, header::CACHE_CONTROL), Some("no-store"));
+        assert_eq!(text(&answer, header::ETAG), None);
+        assert!(!String::from_utf8_lossy(&body(answer).await).contains("read failed"));
+    }
 }
 
 // files
