@@ -40,7 +40,7 @@ keel = { git = "https://github.com/evocaslab/keel", tag = "v0.12.0", package = "
 From v0.6.0 the package is named `evocaslab-keel` (the import stays `keel`), so the line carries
 `package = "evocaslab-keel"`; up to v0.5.1 it is named `keel`.
 
-Features: `ids` (uuid), `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing), `cloudflare-access` (proxy-identity, client, jsonwebtoken), `delivery` (axum, sha2, tower-http, tracing), `idempotency` (axum, sha2, tower), `idempotency-postgres` (idempotency, sqlx), `demo-data` (sha2, sqlx), `overload` (axum, http-body, tokio), `catch-panic` (axum, tower-http), `baseline-test` (axum, serde_json, tokio, tower; for dev-dependencies). `config`, `fs` and `window` need none.
+Features: `ids` (uuid), `shutdown` (tokio), `telemetry` (tracing), `otlp` (span export; implies `telemetry`), `axum` (error, health, guard), `client` (reqwest with rustls), `proxy-identity` (axum, tower, tracing), `cloudflare-access` (proxy-identity, client, jsonwebtoken, serde, serde_json, tokio), `delivery` (axum, sha2, tower-http, tracing), `idempotency` (axum, sha2, tokio, tower), `idempotency-postgres` (idempotency, sqlx), `demo-data` (sha2, sqlx), `overload` (axum, http-body, tokio), `catch-panic` (axum, tower-http), `baseline-test` (axum, serde_json, tokio, tower; for dev-dependencies). `clock`, `config`, `fs` and `window` need none.
 
 ## Use
 
