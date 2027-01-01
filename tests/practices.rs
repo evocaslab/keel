@@ -265,6 +265,13 @@ async fn liveness_is_ok_uncached_and_checks_nothing() {
 }
 
 #[tokio::test]
+async fn readiness_with_no_checks_still_lists_them() {
+    let (status, _, body) = json(readiness(&[])).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, serde_json::json!({"status": "ok", "checks": []}));
+}
+
+#[tokio::test]
 async fn readiness_is_503_when_any_check_fails_and_names_it() {
     let (ok_status, _, _) = json(readiness(&[Check::new("database", true)])).await;
     assert_eq!(ok_status, StatusCode::OK);
