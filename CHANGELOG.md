@@ -20,6 +20,8 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [0.12.0] - 2026-12-30
 
+DB: none.
+
 ### Added
 
 - Feature `catch-panic`: `catch_panic::apply`, a panicking handler answers 500 `internal` in the error body instead of
@@ -29,6 +31,8 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [0.11.0] - 2026-12-29
 
+DB: none.
+
 ### Added
 
 - Feature `overload`: `overload::Overload` and `overload::apply`, a maximum of requests in progress and a request
@@ -36,6 +40,8 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
   response keeps its place until its body ends; `refused()` counts refusals. `docs/overload.md` says how to use it.
 
 ## [0.10.0] - 2026-12-28
+
+DB: none.
 
 ### Added
 
@@ -54,6 +60,8 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 - `config::validated_url` refuses an empty host name, a port that is not a number from 0 to 65535, and backslashes.
 
 ## [0.9.0] - 2026-12-25
+
+DB: new table `keel_idempotency_key` and sequence `keel_idempotency_token` (feature `idempotency-postgres`).
 
 ### Added
 
@@ -77,6 +85,8 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
   (B-261225-idempotency-postgres-store)
 
 ## [0.8.0] - 2026-12-24
+
+DB: none.
 
 ### Added: logo
 
@@ -109,6 +119,8 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [0.7.0] - 2026-12-22
 
+DB: none.
+
 ### Added
 
 - Feature `otlp` (implies `telemetry`): `telemetry::init_with_otlp(default_filter, service_name)` also exports spans
@@ -132,6 +144,8 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 
 ## [0.6.1] - 2026-12-14
 
+DB: none.
+
 No code change.
 
 ### Changed
@@ -142,6 +156,8 @@ No code change.
 - `Cargo.lock`: yanked `serde` 1.0.229 and `pin-project-lite` 0.2.17 replaced.
 
 ## [0.6.0] - 2026-12-10
+
+DB: none.
 
 ### Added
 
@@ -158,6 +174,8 @@ No code change.
   always runs on GitHub-hosted runners. A Pages deploy workflow draft for the docs site.
 
 ## [0.5.1] - 2026-11-26
+
+DB: none.
 
 ### Changed
 
@@ -176,6 +194,8 @@ No code change.
 
 ## [0.5.0] - 2026-11-23
 
+DB: none.
+
 ### Changed
 
 - The `client` feature builds on `reqwest` 0.13 (feature `rustls`, no default features): the public API
@@ -192,6 +212,8 @@ No code change.
 
 ## [0.4.0] - 2026-11-16
 
+DB: none.
+
 ### Changed
 
 - The `axum` feature no longer pulls in `serde_json` (only the tests used it); the dependency tree of consumers shrinks,
@@ -207,6 +229,8 @@ No code change.
   behind a proxy that rewrites `Host`. Default empty: behaviour unchanged. Additive, no migration.
 
 ## [0.3.0] - 2026-11-02
+
+DB: none.
 
 ### Added
 
@@ -238,6 +262,8 @@ __Migration__: none required (additive). Consumers replace local copies:
 
 ## [0.2.0] - 2026-11-02
 
+DB: none.
+
 ### Added
 
 - `guard` (feature `axum`): `CsrfGuard` and the `csrf` middleware (unsafe methods only: `Origin` host must equal
@@ -250,6 +276,8 @@ may replace their own `require_csrf_header` / `csrf_guard` and another app its `
 the first app add the security headers.
 
 ## [0.1.0] - 2026-11-02
+
+DB: none.
 
 ### Added
 
