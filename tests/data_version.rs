@@ -594,7 +594,8 @@ async fn the_coverage_test_finds_a_table_that_is_not_in_the_version() {
     let mut connection = database.pool.acquire().await.expect("a connection");
     for reads_kind in [
         "select * from item join kind on kind.id = item.kind",
-        // Never scanned: the other side has no row. Its data would still change the answer.
+        // Never scanned, as no row has this id yet: only the lock tells.
+        "select case when id = 99 then (select name from kind limit 1) end from item",
         "select * from item join kind on kind.id = item.kind where item.id = 99",
         "select * from item where exists (select from kind where id = -item.id)",
         "select * from item_view",
