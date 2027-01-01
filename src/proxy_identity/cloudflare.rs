@@ -776,6 +776,26 @@ mod tests {
         assert_eq!(source.fetches.load(Ordering::SeqCst), 1);
     }
 
+    #[tokio::test]
+    async fn a_dropped_request_does_not_lose_the_key_fetch() {
+        let source = StubSource::new(vec![keyset(&[key_a()])]);
+        let p = CloudflareAccess::with_source(&config(), Arc::new(SlowSource(source.clone())))
+            .with_clock(clock());
+        let h = headers(&token(key_a(), "kid-a", &user_claims()));
+        let info = RequestInfo {
+            headers: &h,
+            peer: None,
+        };
+        tokio::select! {
+            biased;
+            v = p.authenticate_async(&info) => panic!("answered at once: {v:?}"),
+            () = tokio::task::yield_now() => {}
+        }
+        let v = p.authenticate_async(&info).await;
+        assert!(v.is_verified(), "{v:?}");
+        assert_eq!(source.fetches.load(Ordering::SeqCst), 1);
+    }
+
     #[test]
     fn sync_path_denies_an_unknown_kid_without_fetching() {
         let (p, source, _) = primed(&[key_a()]);
