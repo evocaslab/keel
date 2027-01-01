@@ -87,6 +87,7 @@ fn features_gate_the_optional_modules() {
         ("data-version", "data_version"),
         ("delivery", "delivery"),
         ("demo-data", "demo_data"),
+        ("entity", "entity"),
         ("idempotency", "idempotency"),
         ("ids", "ids"),
         ("overload", "overload"),

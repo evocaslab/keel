@@ -16,6 +16,7 @@
 #   "idempotency" is src/idempotency.rs and src/idempotency/postgres.rs (`idempotency-postgres`).
 #   src/data_version.rs (`data-version`) uses sqlx and tokio.
 #   src/overload.rs (`overload`) also uses axum, tokio, tracing and, alone, http_body.
+#   src/entity.rs (`entity`) alone uses unicode_normalization.
 #   src/catch_panic.rs (`catch-panic`) uses axum; src/baseline.rs (`baseline-test`) uses axum, tokio and serde_json.
 #
 # One line per problem, then exit 1; prints "ok: ..." and exits 0 when clean. Run by the gate (stage `boundaries`)
@@ -58,6 +59,7 @@ check http_body "${overload}"
 check tracing_subscriber src/telemetry.rs
 check getrandom src/telemetry.rs
 check sqlx src/data_version.rs src/idempotency/postgres.rs src/demo_data.rs
+check unicode_normalization src/entity.rs
 check sha2 "${delivery}" "${idempotency[@]}" src/demo_data.rs
 
 if [[ "${problems}" -gt 0 ]]; then

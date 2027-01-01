@@ -45,7 +45,7 @@ parts inside it, with the cargo feature each needs (`Cargo.toml`, `[features]`).
 ```mermaid
 flowchart TB
     accTitle: Containers
-    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config, fs and window. Feature-gated modules are ids, shutdown, telemetry, the axum group of error, health and guard, delivery, the http client, proxy_identity, data_version, demo_data, idempotency with its in-memory and PostgreSQL stores, overload, catch_panic and the baseline test helper.
+    accDescr: Inside the service process, the service code calls keel modules. Always-on modules are clock, config, fs and window. Feature-gated modules are ids, shutdown, telemetry, the axum group of error, health and guard, delivery, the http client, proxy_identity, data_version, demo_data, entity, idempotency with its in-memory and PostgreSQL stores, overload, catch_panic and the baseline test helper.
     subgraph proc["Service process"]
         code["Service code [Rust, owns the domain]"]
         subgraph core["keel always on"]
@@ -58,6 +58,7 @@ flowchart TB
             idsmod["ids [feature ids]"]
             idem["idempotency [layer, MemoryStore, PostgresStore]"]
             demo["demo_data [feature demo-data]"]
+            entitymod["entity [feature entity]"]
             dataversion["data_version [feature data-version]"]
             overloadmod["overload [feature overload]"]
             panicmod["catch_panic [feature catch-panic]"]
@@ -86,7 +87,7 @@ flowchart TB
     classDef store fill:#E0ECE0,stroke:#2E7D32,stroke-width:2px,color:#1B1F24
     classDef trigger fill:#F1E7D9,stroke:#A35F00,stroke-width:2px,color:#1B1F24
     classDef external fill:#E9E9E9,stroke:#6E6E6E,stroke-width:2px,color:#1B1F24,stroke-dasharray:5 3
-    class code,clock,config,fsmod,winmod,idsmod,idem,demo,dataversion,shutdown,telemetry,axumgrp,deliverymod,httpc,proxyid,overloadmod,panicmod,baselinemod service
+    class code,clock,config,fsmod,winmod,idsmod,idem,demo,entitymod,dataversion,shutdown,telemetry,axumgrp,deliverymod,httpc,proxyid,overloadmod,panicmod,baselinemod service
     class pm trigger
     class user person
     class up,sink,otel external
@@ -94,7 +95,7 @@ flowchart TB
 ```
 
 Features and what they pull in: `idempotency` implies `axum` and pulls `sha2`, `tokio` and `tower`; `idempotency-postgres` implies `idempotency`
-and pulls `sqlx`; `data-version` pulls `sqlx` and `tokio`; `ids` pulls `uuid`; `shutdown` pulls `tokio`; `telemetry` pulls `tracing`, `tracing-subscriber`,
+and pulls `sqlx`; `entity` pulls `unicode-normalization`; `data-version` pulls `sqlx` and `tokio`; `ids` pulls `uuid`; `shutdown` pulls `tokio`; `telemetry` pulls `tracing`, `tracing-subscriber`,
 `getrandom`; `otlp` implies `telemetry` and pulls the `opentelemetry` crates and `reqwest` (rustls, blocking); `axum`
 pulls `axum`, `serde`, `tracing`; `delivery` pulls `axum`, `tower-http` (gzip, brotli), `sha2`, `tracing`; `client` pulls `reqwest` (rustls); `proxy-identity` pulls `axum`, `tower`,
 `tracing`; `cloudflare-access` pulls `proxy-identity`, `client`, `jsonwebtoken` (aws-lc-rs backend, already built for
@@ -119,6 +120,8 @@ One line per module (`src/lib.rs` declares them): what it owns and what it must 
   (`migrations/postgres/`), and the test helpers `assert_covers` and `assert_moves`. Owns the table
   `keel_data_version` and its trigger functions; the app applies the migration, watches its tables and passes the
   connection. Knows no axum and no tag: `delivery::VersionTag` takes its text.
+- `src/entity.rs` (`entity`, pulls `unicode-normalization`): the limits and validators of names, descriptions, icons
+  and colours, and `name_key`. Knows no record type, no database and no web layer.
 - `src/demo_data.rs` (`demo-data`, pulls `sha2` and `sqlx`) derives stable ids and checks removal in one
   transaction on the application's connection. The application owns the tables, origin columns and seed data.
 - `src/idempotency.rs` (`idempotency`): the `apply` middleware, `Caller`, `Claim`, the `Store` trait, `MemoryStore`,
