@@ -84,6 +84,7 @@ fn features_gate_the_optional_modules() {
         ("axum", "guard"),
         ("axum", "health"),
         ("client", "http"),
+        ("data-version", "data_version"),
         ("delivery", "delivery"),
         ("demo-data", "demo_data"),
         ("idempotency", "idempotency"),
