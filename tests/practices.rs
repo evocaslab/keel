@@ -1168,6 +1168,15 @@ mod fs_practices {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    #[test]
+    fn a_path_without_a_file_name_is_invalid_input() {
+        for path in ["", "/", "dir/.."] {
+            let error =
+                atomic_write(std::path::Path::new(path), b"x", Mode::private()).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{path:?}");
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_private_write_is_0600_in_a_0700_folder() {
@@ -1451,6 +1460,20 @@ mod http_practices {
         let source = HttpJwks::new(client(&config()).unwrap(), url);
         let error = source.fetch().await.unwrap_err();
         assert!(error.contains("over 1048576 bytes"), "{error}");
+    }
+
+    #[cfg(feature = "cloudflare-access")]
+    #[tokio::test]
+    async fn a_failing_key_set_answer_is_refused_without_its_url() {
+        let url =
+            raw_server("HTTP/1.1 500 Internal Server Error\r\ncontent-length: 0\r\n\r\n").await;
+        let source = HttpJwks::new(client(&config()).unwrap(), url);
+        let error = source.fetch().await.unwrap_err();
+        assert!(
+            error.starts_with("jwks request failed") && error.contains("500"),
+            "{error}"
+        );
+        assert!(!error.contains("token=abc"), "{error}");
     }
 
     async fn echo_user_agent() -> (String, tokio::task::JoinHandle<String>) {

@@ -120,3 +120,28 @@ async fn invalid_set_and_table_names_return_invalid_input() {
         .expect("children");
     assert_eq!((parents, children), (3, 1));
 }
+
+#[tokio::test]
+async fn a_restrict_link_from_a_real_row_is_a_database_error_and_removes_nothing() {
+    let mut db = database().await;
+    seed(&mut db).await;
+    sqlx::raw_sql("CREATE TEMP TABLE links (parent text REFERENCES parents ON DELETE RESTRICT)")
+        .execute(&mut db)
+        .await
+        .expect("links");
+    sqlx::query("INSERT INTO links VALUES ($1)")
+        .bind(stable_id("tour", "first"))
+        .execute(&mut db)
+        .await
+        .expect("real link");
+    let error = keel::demo_data::remove(&mut db, "tour", TABLES)
+        .await
+        .expect_err("restrict");
+    assert!(matches!(error, RemoveError::Database(_)), "{error}");
+    let counts: (i64, i64) =
+        sqlx::query_as("SELECT (SELECT count(*) FROM parents), (SELECT count(*) FROM children)")
+            .fetch_one(&mut db)
+            .await
+            .expect("rolled back");
+    assert_eq!(counts, (3, 1));
+}
