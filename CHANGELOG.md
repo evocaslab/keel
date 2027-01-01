@@ -14,6 +14,10 @@ Every major version carries a __Migration__ line: what a consumer changes to upg
 - `delivery::assert_no_changes_is_304`: a test that an unchanged read is a `304`, that a write shows, and that one
   person's tag is no use to another.
 
+### Fixed
+
+- `error::ApiError::with_request_id`: passing an empty string no longer clears a request id that was already set.
+
 ## [0.12.0] - 2026-12-30
 
 ### Added

@@ -86,3 +86,37 @@ async fn cascade_into_real_rows_rolls_back_even_the_first_delete() {
         .expect("rolled back");
     assert_eq!(count, 2);
 }
+
+#[tokio::test]
+async fn invalid_set_and_table_names_return_invalid_input() {
+    let mut db = database().await;
+    seed(&mut db).await;
+    let long = "a".repeat(64);
+    let long_table = [long.as_str()];
+    let cases: [(&str, &[&str]); 9] = [
+        ("", TABLES),
+        ("   ", TABLES),
+        ("a\0b", TABLES),
+        ("tour", &[]),
+        ("tour", &[""]),
+        ("tour", &["a\"b"]),
+        ("tour", &["public.parents"]),
+        ("tour", &["a\0b"]),
+        ("tour", &long_table),
+    ];
+    for (set, tables) in cases {
+        let error = keel::demo_data::remove(&mut db, set, tables)
+            .await
+            .expect_err("invalid input");
+        assert!(matches!(error, RemoveError::InvalidInput), "{error}");
+    }
+    let parents: i64 = sqlx::query_scalar("SELECT count(*) FROM parents")
+        .fetch_one(&mut db)
+        .await
+        .expect("parents");
+    let children: i64 = sqlx::query_scalar("SELECT count(*) FROM children")
+        .fetch_one(&mut db)
+        .await
+        .expect("children");
+    assert_eq!((parents, children), (3, 1));
+}
