@@ -2,18 +2,18 @@
 
 use std::convert::Infallible;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
-use axum::http::{HeaderMap, Method, Request, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, Uri, header};
 use axum::middleware::from_fn;
 use axum::response::sse::{Event, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use futures_util::{StreamExt, stream};
-use keel::delivery::{self, COMPRESS_FROM, Caller, HASH_UP_TO, VersionTag};
+use keel::delivery::{self, COMPRESS_FROM, Caller, HASH_UP_TO, VersionTag, View};
 use tower::ServiceExt;
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -536,6 +536,153 @@ fn a_version_tag_depends_on_the_scope_and_the_version() {
             .not_modified(&headers)
             .is_none()
     );
+}
+
+#[test]
+fn every_part_of_a_view_changes_the_tag() {
+    let (uri, page_2) = ("/items?page=1", "/items?page=2");
+    let (uri, page_2): (Uri, Uri) = (uri.parse().expect("uri"), page_2.parse().expect("uri"));
+    let view = View {
+        uri: &uri,
+        permissions: "member",
+        language: "en",
+        build: "1.2.0",
+        schema: "12",
+    };
+    let tag =
+        |view: &View<'_>, versions: &[&str]| VersionTag::of_view(person("ann"), view, versions);
+    let base = tag(&view, &["7", "3"]);
+    assert_eq!(base, tag(&view, &["7", "3"]));
+    let changed = [
+        View {
+            uri: &page_2,
+            ..view
+        },
+        View {
+            permissions: "",
+            ..view
+        },
+        View {
+            language: "uk",
+            ..view
+        },
+        View {
+            build: "1.2.1",
+            ..view
+        },
+        View {
+            schema: "13",
+            ..view
+        },
+    ];
+    for other in &changed {
+        assert_ne!(base, tag(other, &["7", "3"]), "{other:?}");
+    }
+    for versions in [&["7", "4"][..], &["7"], &["73"], &["3", "7"], &[]] {
+        assert_ne!(base, tag(&view, versions), "{versions:?}");
+    }
+    assert_ne!(base, VersionTag::of_view(person("bob"), &view, &["7", "3"]));
+}
+
+/// A list with a change counter, read by the person in `x-person`; counts how often the body is built.
+#[derive(Default)]
+struct Counted {
+    version: AtomicUsize,
+    built: AtomicUsize,
+    /// A write that lands while the next body is being read.
+    write_during_read: AtomicBool,
+}
+
+fn counted(data: &Arc<Counted>) -> Router {
+    let data = Arc::clone(data);
+    let items = async move |uri: Uri, headers: HeaderMap| {
+        let who = headers["x-person"].to_str().expect("text");
+        let view = View {
+            uri: &uri,
+            permissions: "",
+            language: "",
+            build: "",
+            schema: "",
+        };
+        let version = data.version.load(Ordering::SeqCst).to_string();
+        let tag = VersionTag::of_view(person(who), &view, &[&version]);
+        tag.or_read(&headers, async || {
+            data.built.fetch_add(1, Ordering::SeqCst);
+            if data.write_during_read.swap(false, Ordering::SeqCst) {
+                data.version.fetch_add(1, Ordering::SeqCst);
+            }
+            Ok::<_, StatusCode>("the same text")
+        })
+        .await
+    };
+    delivery::apply(
+        Router::new()
+            .route("/", get(items))
+            .route_layer(from_fn(delivery::revalidate)),
+    )
+}
+
+async fn read_as(app: &Router, who: &str, tag: Option<HeaderValue>) -> Response {
+    let mut headers = vec![("x-person", who)];
+    if let Some(tag) = &tag {
+        headers.push(("if-none-match", tag.to_str().expect("text")));
+    }
+    read(app, "/", &headers).await
+}
+
+#[tokio::test]
+async fn an_unchanged_view_is_not_built_again() {
+    let data = Arc::new(Counted::default());
+    let app = counted(&data);
+    delivery::assert_no_changes_is_304(
+        async |tag| read_as(&app, "ann", tag).await,
+        async || {
+            data.version.fetch_add(1, Ordering::SeqCst);
+        },
+        async |tag| read_as(&app, "bob", tag).await,
+    )
+    .await;
+    // The first read, the other person's and the one after the write; not the unchanged one.
+    assert_eq!(data.built.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn a_write_during_the_read_is_not_hidden() {
+    let data = Arc::new(Counted::default());
+    let app = counted(&data);
+    data.write_during_read.store(true, Ordering::SeqCst);
+    let first = read_as(&app, "ann", None).await;
+    let tag = first.headers()[header::ETAG].clone();
+    let next = read_as(&app, "ann", Some(tag)).await;
+    assert_eq!(next.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_failed_read_is_passed_on_without_a_tag() {
+    let tag = VersionTag::new(person("ann"), &[], 7);
+    let read = async || Err::<&str, _>(StatusCode::BAD_GATEWAY);
+    let failed = tag.or_read(&HeaderMap::new(), read).await;
+    assert_eq!(failed.expect_err("an error"), StatusCode::BAD_GATEWAY);
+}
+
+#[tokio::test]
+#[should_panic(expected = "the write stayed hidden")]
+async fn the_assertion_finds_a_write_the_version_misses() {
+    let app = counted(&Arc::default());
+    delivery::assert_no_changes_is_304(
+        async |tag| read_as(&app, "ann", tag).await,
+        async || {},
+        async |tag| read_as(&app, "bob", tag).await,
+    )
+    .await;
+}
+
+#[tokio::test]
+#[should_panic(expected = "another caller's tag was accepted")]
+async fn the_assertion_finds_a_tag_shared_between_people() {
+    let app = marked(|| "the same for both");
+    let send = async |tag| read_as(&app, "ann", tag).await;
+    delivery::assert_no_changes_is_304(send, async || {}, send).await;
 }
 
 #[tokio::test]
