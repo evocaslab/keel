@@ -37,6 +37,8 @@ default = []
 data-version = ["dep:sqlx", "dep:tokio", "tokio/sync", "tokio/time"]
 # `demo-data`: stable set ids and checked PostgreSQL removal; pulls in `sha2` and `sqlx`.
 demo-data = ["dep:sha2", "dep:sqlx"]
+# `entity`: limits and validators of names, descriptions, icons and colours, and the comparison key of a name; pulls in `unicode-normalization`.
+entity = ["dep:unicode-normalization"]
 # `ids`: sortable UUIDv7 ids, one generator and one parser; pulls in `uuid`.
 ids = ["dep:uuid"]
 # `shutdown`: the ctrl-c / SIGTERM future and the drain helper; pulls in `tokio`.
@@ -96,10 +98,11 @@ tower-http = { version = "0.7.1", default-features = false, features = ["compres
 tracing = { version = "0.1.44", optional = true }
 tracing-opentelemetry = { version = "0.34", default-features = false, optional = true }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "env-filter", "ansi", "std"], optional = true }
+unicode-normalization = { version = "0.1.26", optional = true }
 uuid = { version = "1.29", default-features = false, features = ["std", "v7"], optional = true }
 
 [dev-dependencies]
-keel = { path = ".", package = "evocaslab-keel", features = ["data-version", "demo-data", "ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access", "delivery", "idempotency", "idempotency-postgres", "overload", "catch-panic", "baseline-test"] }
+keel = { path = ".", package = "evocaslab-keel", features = ["data-version", "demo-data", "entity", "ids", "shutdown", "telemetry", "otlp", "axum", "client", "proxy-identity", "cloudflare-access", "delivery", "idempotency", "idempotency-postgres", "overload", "catch-panic", "baseline-test"] }
 axum = { version = "0.8.9", default-features = false, features = ["json", "tokio", "http1"] }
 tokio = { version = "1", features = ["full", "test-util"] }
 tower = { version = "0.5", features = ["util"] }

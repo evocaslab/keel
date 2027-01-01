@@ -10,6 +10,10 @@ DB: new table `keel_data_version` and functions `keel_data_version_*` (feature `
 
 ### Added
 
+- Feature `entity`: `entity::NAME_MAX`, `DESCRIPTION_MAX` and `ICON_NAME_MAX`, the validators
+  `check_name`, `check_document_name`, `description`, `check_icon` and `colour`, and `name_key`, the comparison
+  key under which names that differ only in case, width or spacing are the same. A name with a direction control,
+  a line separator or a zero-width space is refused.
 - Feature `data-version`: `data_version::DataVersion`, a text that changes with every committed write to the tables
   behind an answer. `computed` hashes the stored rows and needs no migration; `counted` and `counted_for` (one part,
   such as a tenant) read counters that triggers from keel's migration raise, for large tables. `SharedReads` runs one

@@ -5,6 +5,7 @@
 //! | [`clock`] | always | `Clock` trait, `SystemClock`, settable `FixedClock` |
 //! | `data_version` | `data-version` | a text that changes with every committed write, for `304` before the work |
 //! | `demo_data` | `demo-data` | named sets, stable ids and checked removal in PostgreSQL |
+//! | `entity` | `entity` | limits and validators of names, descriptions, icons and colours; a name's comparison key |
 //! | [`shutdown`] | `shutdown` | a future for ctrl-c and SIGTERM, a bounded drain |
 //! | [`telemetry`] | `telemetry` | tracing init, journald style, request ids; OTLP span export with `otlp` |
 //! | [`error`] | `axum` | the `{code, detail, fields}` error body, `Retry-After`, no leaked 500 detail |
@@ -37,6 +38,8 @@ pub mod data_version;
 pub mod delivery;
 #[cfg(feature = "demo-data")]
 pub mod demo_data;
+#[cfg(feature = "entity")]
+pub mod entity;
 #[cfg(feature = "axum")]
 pub mod error;
 pub mod fs;
