@@ -5,8 +5,9 @@
 #   <version>  e.g. 1.2.0, no "v"; must equal the version in Cargo.toml / package.json
 #   push       also push main and the tag to origin (without it the tag stays local)
 # Steps: release-check (clean main, tag free, tag = manifest), a gate pass (gate_passed.sh), a CHANGELOG.md
-# section "## [<version>]", the optional scripts/release/pre-tag.sh (the Rust variant runs cargo-semver-checks),
-# then `git tag -a v<version>`. Tags are never moved or deleted: a bad release is superseded by the next patch.
+# section "## [<version>]" and its compare links, the optional scripts/release/pre-tag.sh (the Rust variant runs
+# cargo-semver-checks), then `git tag -a v<version>`. Tags are never moved or deleted: a bad release is superseded by
+# the next patch.
 set -euo pipefail
 
 usage() {
@@ -28,9 +29,22 @@ tag="v${version}"
 cd "$(git rev-parse --show-toplevel)"
 scripts/release/check.sh "${tag}"
 scripts/release/gate_passed.sh
-if ! grep -Eq "^## \[${version//./\\.}\]" CHANGELOG.md; then
+escaped_version="${version//./\\.}"
+if ! grep -Eq "^## \[${escaped_version}\]" CHANGELOG.md; then
     echo "release: CHANGELOG.md has no '## [${version}]' section" >&2
     exit 1
+fi
+if grep -Eq '^\[[^]]+\]:[[:space:]]' CHANGELOG.md; then
+    escaped_tag="v${escaped_version}"
+    if ! grep -Eq "^\[${escaped_version}\]:[[:space:]].*${escaped_tag}([[:space:]]|$)" CHANGELOG.md; then
+        echo "release: CHANGELOG.md has no '[${version}]:' link for ${tag}" >&2
+        exit 1
+    fi
+    if grep -Eq '^\[Unreleased\]:[[:space:]]' CHANGELOG.md &&
+        ! grep -Eq "^\[Unreleased\]:[[:space:]].*${escaped_tag}\.\.\.HEAD([[:space:]]|$)" CHANGELOG.md; then
+        echo "release: CHANGELOG.md '[Unreleased]:' link does not compare ${tag}...HEAD" >&2
+        exit 1
+    fi
 fi
 if [[ -x scripts/release/pre-tag.sh ]]; then
     scripts/release/pre-tag.sh "${version}"
