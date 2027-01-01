@@ -37,7 +37,7 @@ accept:
   - gwt: Given the system clock, when real time passes, then the clock moves with it.
     test: the_system_clock_moves_with_real_time
 proof:
-  cmd: cargo test --all-features
+  cmd: just q-test
 ```
 
 ## US-2: load a secret and validate a base URL
@@ -59,7 +59,7 @@ accept:
   - gwt: Given a base URL with credentials, a query or a fragment, when it is validated, then it is refused.
     test: a_url_must_be_absolute_http_without_credentials_query_or_fragment
 proof:
-  cmd: cargo test --all-features
+  cmd: just q-test
 ```
 
 ## US-3: write a file a crash never leaves half written
@@ -79,7 +79,7 @@ accept:
   - gwt: Given a private write, when it ends, then the file is 0600 in a 0700 folder.
     test: a_private_write_is_0600_in_a_0700_folder
 proof:
-  cmd: cargo test --all-features
+  cmd: just q-test
 ```
 
 ## US-4: stop cleanly on a signal with a bounded drain
@@ -97,7 +97,7 @@ accept:
   - gwt: Given running work and a limit, when the drain runs, then it waits for the work but not past the limit.
     test: drain_waits_for_work_but_not_forever
 proof:
-  cmd: cargo test --all-features
+  cmd: just q-test
 ```
 
 ## US-5: set up logging and carry a safe request id
@@ -117,7 +117,7 @@ accept:
   - gwt: Given an unsafe or missing request id, when it is read, then a random one replaces it.
     test: an_unsafe_or_missing_request_id_is_replaced_by_a_random_one
 proof:
-  cmd: cargo test --all-features
+  cmd: just q-test
 ```
 
 ## US-6: answer every error with one JSON body
@@ -135,7 +135,7 @@ accept:
   - gwt: Given an internal error, when it is answered, then its cause is not in the body.
     test: an_internal_error_never_leaks_its_cause
 proof:
-  cmd: cargo test --all-features
+  cmd: just q-test
 ```
 
 ## US-7: expose liveness and readiness routes
@@ -153,7 +153,7 @@ accept:
   - gwt: Given a failing readiness check, when readiness is called, then it answers 503 and names the check.
     test: readiness_is_503_when_any_check_fails_and_names_it
 proof:
-  cmd: cargo test --all-features
+  cmd: just q-test
 ```
 
 ## US-8: refuse unknown hosts and cross-site writes
@@ -173,7 +173,7 @@ accept:
   - gwt: Given a response, when the security headers layer runs, then the headers are present and never overwrite.
     test: security_headers_are_present_and_never_overwrite
 proof:
-  cmd: cargo test --all-features
+  cmd: just q-test
 ```
 
 ## US-9: call another HTTP service with required timeouts
@@ -197,7 +197,7 @@ accept:
   - gwt: Given a body limit, when the body is longer, then it is refused.
     test: an_oversized_body_is_refused
 proof:
-  cmd: cargo test --all-features
+  cmd: just q-test
 ```
 
 ## US-10: bound what traffic without a session can write
@@ -215,7 +215,7 @@ accept:
   - gwt: Given a full window, when another call arrives, then it is refused with the time left.
     test: a_full_window_refuses_with_the_time_left_and_refusals_do_not_extend_it
 proof:
-  cmd: cargo test --all-features
+  cmd: just q-test
 ```
 
 ## US-11: verify proxy-terminated identity and strip spoofable headers
@@ -237,7 +237,7 @@ accept:
   - gwt: Given a VerifiedProxyIdentity, when matches() is called, then only an exact whole-address lowercase match succeeds.
     test: matches_is_exact_whole_address_lowercase_only
 proof:
-  cmd: cargo test --all-features
+  cmd: just q-test
 ```
 
 ## Retired

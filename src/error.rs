@@ -103,7 +103,9 @@ impl ApiError {
     #[must_use]
     pub fn with_request_id(mut self, request_id: impl Into<String>) -> Self {
         let id = request_id.into();
-        self.body.request_id = (!id.is_empty()).then_some(id);
+        if !id.is_empty() {
+            self.body.request_id = Some(id);
+        }
         self
     }
 

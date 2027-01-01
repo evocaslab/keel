@@ -706,6 +706,19 @@ mod tests {
         assert!(matches!(v, Verdict::Denied(_)), "{v:?}");
     }
 
+    #[test]
+    fn non_rs256_algorithm_is_denied_as_unsupported() {
+        let (p, ..) = primed(&[key_a()]);
+        let tok = format!(
+            "{}.{}.{}",
+            URL_SAFE_NO_PAD.encode(r#"{"alg":"HS256","kid":"kid-a"}"#),
+            URL_SAFE_NO_PAD.encode(user_claims().to_string()),
+            URL_SAFE_NO_PAD.encode(b"sig"),
+        );
+        let v = verdict(&p, &headers(&tok), None);
+        denied_with(&v, "unsupported token algorithm");
+    }
+
     /// Answers only after a few scheduler turns, as a real request does.
     struct SlowSource(Arc<StubSource>);
 

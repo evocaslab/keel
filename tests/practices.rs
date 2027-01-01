@@ -242,6 +242,18 @@ async fn an_error_body_carries_a_request_id_when_set() {
     assert_eq!(parsed.request_id, None);
 }
 
+#[tokio::test]
+async fn an_empty_request_id_keeps_an_existing_one() {
+    let (_, _, body) = json(
+        ApiError::new(StatusCode::BAD_REQUEST, "bad_request", "missing field")
+            .with_request_id("req-42")
+            .with_request_id("")
+            .into_response(),
+    )
+    .await;
+    assert_eq!(body["request_id"], "req-42");
+}
+
 // health
 
 #[tokio::test]
@@ -1513,7 +1525,7 @@ mod proxy_identity_practices {
     use axum::Router;
     use axum::body::Body;
     use axum::extract::ConnectInfo;
-    use axum::http::{HeaderName, Request, StatusCode};
+    use axum::http::{HeaderName, HeaderValue, Request, StatusCode};
     use axum::routing::get;
     use keel::proxy_identity::{
         IdentityKind, ProxyIdentityLayer, SPOOFABLE_IDENTITY_HEADERS, StripIdentityHeadersLayer,
@@ -1671,6 +1683,53 @@ mod proxy_identity_practices {
             .await
             .unwrap();
         assert_eq!(std::str::from_utf8(&bytes).unwrap(), "denied:false:false");
+    }
+
+    #[tokio::test]
+    async fn tailscale_serve_denies_missing_blank_or_invalid_login_on_loopback() {
+        async fn check(req: Request<Body>) -> String {
+            let has_spoofable = SPOOFABLE_IDENTITY_HEADERS
+                .iter()
+                .any(|name| req.headers().contains_key(*name));
+            assert!(!has_spoofable, "spoofable headers were not stripped");
+            match req.extensions().get::<Verdict>() {
+                Some(Verdict::Denied(reason)) => reason.clone(),
+                other => panic!("expected Denied, got {other:?}"),
+            }
+        }
+
+        let listen: SocketAddr = "127.0.0.1:8080".parse().unwrap();
+        let peer: SocketAddr = "127.0.0.1:54321".parse().unwrap();
+        let provider = TailscaleServe::from_listen_addr(listen);
+        let alice = HeaderValue::from_static("Alice");
+        let blank = HeaderValue::from_static("   ");
+        let non_utf8 = HeaderValue::from_bytes(b"\xff").unwrap();
+        let cases = [
+            ("missing login", TAILSCALE_USER_NAME, alice),
+            ("blank login", TAILSCALE_USER_LOGIN, blank),
+            ("non-utf8 login", TAILSCALE_USER_LOGIN, non_utf8),
+        ];
+
+        for (label, name, value) in cases {
+            let app = Router::new()
+                .route("/check", get(check))
+                .layer(ProxyIdentityLayer::new(provider));
+            let mut req = Request::builder()
+                .uri("/check")
+                .header(name, value)
+                .header("cf-access-jwt-assertion", "forged")
+                .body(Body::empty())
+                .unwrap();
+            req.extensions_mut().insert(ConnectInfo(peer));
+
+            let res = app.oneshot(req).await.unwrap();
+            let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
+                .await
+                .unwrap();
+            let reason = std::str::from_utf8(&bytes).unwrap();
+            let expected = "tailscale-user-login";
+            assert!(reason.contains(expected), "{label}: {reason}");
+        }
     }
 
     #[test]
