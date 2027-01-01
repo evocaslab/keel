@@ -484,8 +484,16 @@ async fn a_rewrite_moves_the_computed_version_and_a_refresh_does_too() {
         database.read(&COMPUTED).await,
         database.read(&COUNTED).await,
     );
-    database.run("vacuum full item").await;
-    assert_ne!(before.0, database.read(&COMPUTED).await);
+    // A snapshot that is still open (autovacuum's analyze, say) makes `vacuum full` keep the deleted row, and then
+    // the rows after it stay in their places. So rewrite until they have moved.
+    let asked = Instant::now();
+    while before.0 == database.read(&COMPUTED).await {
+        assert!(
+            asked.elapsed() < Duration::from_secs(20),
+            "no rewrite moved the version"
+        );
+        database.run("vacuum full item").await;
+    }
     assert_eq!(before.1, database.read(&COUNTED).await);
 
     database
