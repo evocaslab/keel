@@ -186,7 +186,8 @@ impl DataVersion {
     ///
     /// # Panics
     ///
-    /// When a table is not covered, when `answer` read no table or ended the transaction (then nothing is proven), or
+    /// When a table is not covered, when `answer` read no table or ended the transaction (then nothing is proven), when
+    /// the connection is already in a transaction that touched tables (so lock-only reads on them cannot be seen), or
     /// when the database fails.
     pub async fn assert_covers<T>(
         &self,
@@ -195,25 +196,32 @@ impl DataVersion {
     ) -> T {
         let mut transaction = must(connection.begin().await);
         let (began, before) = must(reads(&mut transaction).await);
+        if !before.is_empty() {
+            must(transaction.rollback().await);
+            panic!(
+                "the connection is already in a transaction that touched tables, \
+                 so lock-only reads cannot be seen"
+            );
+        }
         let answered = answer(&mut transaction).await;
         let (ended, after) = must(reads(&mut transaction).await);
         assert_eq!(
             began, ended,
             "the answer ended the transaction, so what it read before is not known"
         );
-        let read: Vec<i64> = after
-            .into_iter()
-            .filter(|(table, count)| before.get(table) != Some(count))
-            .map(|(table, _)| table)
-            .collect();
+        let read: Vec<i64> = after.into_keys().collect();
+        let missing = if read.is_empty() {
+            Vec::new()
+        } else {
+            must(self.not_covered(&mut transaction, &read).await)
+        };
+        must(transaction.rollback().await);
         assert!(!read.is_empty(), "the answer read no table");
-        let missing = must(self.not_covered(&mut transaction, &read).await);
         assert!(
             missing.is_empty(),
             "the answer reads tables that its version does not cover: {}",
             missing.join(", ")
         );
-        must(transaction.rollback().await);
         answered
     }
 
@@ -338,7 +346,8 @@ async fn reads(connection: &mut PgConnection) -> Result<(String, BTreeMap<i64, i
              ), 0)::int8 \
          from pg_class join pg_namespace on pg_namespace.oid = relnamespace \
          where relkind in ('r', 'p', 'm', 'f') and relpersistence <> 't' \
-             and nspname not in ('pg_catalog', 'information_schema', 'pg_toast')",
+             and nspname not in ('pg_catalog', 'information_schema', 'pg_toast') \
+             and pg_class.oid is distinct from to_regclass('keel_data_version')",
     )
     .fetch_all(&mut *connection)
     .await?;

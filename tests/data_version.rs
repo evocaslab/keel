@@ -677,6 +677,43 @@ async fn the_coverage_test_does_not_pass_without_proof() {
 }
 
 #[tokio::test]
+async fn the_coverage_test_fails_when_only_the_version_table_is_read() {
+    let database = Database::new().await;
+    let mut connection = database.pool.acquire().await.expect("a connection");
+    let message = panic_of(COUNTED.assert_covers(&mut connection, async |connection| {
+        execute(connection, "select * from keel_data_version").await;
+    }))
+    .await;
+    assert_eq!(message, "the answer read no table");
+
+    let message = panic_of(COUNTED.assert_covers(&mut connection, async |connection| {
+        drop(COUNTED.read(connection).await.expect("a version"));
+    }))
+    .await;
+    assert_eq!(message, "the answer read no table");
+}
+
+#[tokio::test]
+async fn the_coverage_test_fails_when_the_transaction_already_touched_a_table() {
+    let database = Database::new().await;
+    let only_items = DataVersion::computed(&["item"]);
+    let mut transaction = database.pool.begin().await.expect("a transaction");
+    execute(&mut transaction, "select * from kind").await;
+    let message = panic_of(
+        only_items.assert_covers(&mut transaction, async |connection| {
+            execute(
+                connection,
+                "select * from item join kind on kind.id = item.kind where item.id = 99",
+            )
+            .await;
+        }),
+    )
+    .await;
+    assert!(message.contains("already in a transaction"), "{message}");
+    transaction.rollback().await.expect("rollback");
+}
+
+#[tokio::test]
 async fn the_write_test_finds_a_write_that_the_version_misses() {
     let database = Database::new().await;
     let message = panic_of(DataVersion::computed(&["item"]).assert_moves(
